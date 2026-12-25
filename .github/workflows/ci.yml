@@ -32,6 +32,9 @@ jobs:
       - name: Run full pipeline & reconciliation verify
         run: python -m src.cli run
 
+      - name: Check the pipeline leaves the tree clean
+        run: git diff --exit-code
+
       - name: Run pytest suite
         run: python -m pytest -v
 

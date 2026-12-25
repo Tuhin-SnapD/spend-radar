@@ -66,20 +66,50 @@ def verify_pipeline(
             f"Dollar mismatch: clean ({clean_sum:.2f}) + quarantined ({quar_sum:.2f}) != raw ({raw_sum:.2f})"
         )
 
-    # SQLite verification
+    # SQLite verification.
+    # The DB holds the batch output *plus* any quarantined rows an analyst fixed and promoted
+    # through the API. Promotions are durable state that the CSVs do not carry, so they are
+    # accounted for explicitly instead of being treated as drift.
     conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
     try:
         db_tx_count = conn.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
         db_sum = conn.execute("SELECT ROUND(SUM(amount), 2) FROM transactions").fetchone()[0] or 0.0
         db_anom_count = conn.execute("SELECT COUNT(*) FROM v_open_anomalies").fetchone()[0]
         db_quar_count = conn.execute("SELECT COUNT(*) FROM quarantine_queue").fetchone()[0]
+        promoted = conn.execute(
+            "SELECT source_line, transaction_key, amount FROM promotions ORDER BY source_line"
+        ).fetchall()
+        missing_promotions = [
+            row["source_line"]
+            for row in promoted
+            if conn.execute(
+                "SELECT 1 FROM transactions WHERE transaction_key = ?", (row["transaction_key"],)
+            ).fetchone()
+            is None
+        ]
     finally:
         conn.close()
 
-    if db_tx_count != len(clean_rows):
-        raise AssertionError(f"SQLite tx count mismatch: db={db_tx_count} != csv={len(clean_rows)}")
-    if round(db_sum, 2) != round(clean_sum, 2):
-        raise AssertionError(f"SQLite sum mismatch: db={db_sum:.2f} != csv={clean_sum:.2f}")
+    promoted_sum = round(sum(float(row["amount"]) for row in promoted), 2)
+    expected_tx = len(clean_rows) + len(promoted)
+    expected_sum = round(clean_sum + promoted_sum, 2)
+
+    if missing_promotions:
+        raise AssertionError(
+            f"Promoted rows missing from SQLite transactions: source_line={missing_promotions}. "
+            "Run `python -m src.cli load-db` to re-apply promotions."
+        )
+    if db_tx_count != expected_tx:
+        raise AssertionError(
+            f"SQLite tx count mismatch: db={db_tx_count} != csv={len(clean_rows)} "
+            f"+ promoted={len(promoted)} ({expected_tx})"
+        )
+    if round(db_sum, 2) != expected_sum:
+        raise AssertionError(
+            f"SQLite sum mismatch: db={db_sum:.2f} != csv={clean_sum:.2f} + promoted={promoted_sum:.2f} "
+            f"({expected_sum:.2f})"
+        )
     if db_quar_count != len(quar_rows):
         raise AssertionError(f"SQLite quarantine mismatch: db={db_quar_count} != csv={len(quar_rows)}")
 
@@ -101,6 +131,7 @@ def verify_pipeline(
         "clean_rows": len(clean_rows),
         "quarantined_rows": len(quar_rows),
         "clean_spend": round(clean_sum, 2),
+        "promoted_rows": len(promoted),
         "db_anomalies": db_anom_count,
         "report_anomalies": report["anomaly_count"],
         "dom_ids_verified": len(used_ids),
@@ -167,8 +198,9 @@ def main(argv: list[str] | None = None) -> int:
             dashboard_path=args.out,
         )
         print(
-            f"[verify] OK | {v['clean_rows']}/{v['raw_rows']} clean (+{v['quarantined_rows']} quarantined) | "
-            f"${v['clean_spend']:,.2f} | {v['db_anomalies']} anomalies | {v['dom_ids_verified']} DOM IDs"
+            f"[verify] OK | {v['clean_rows']}/{v['raw_rows']} clean (+{v['quarantined_rows']} quarantined, "
+            f"{v['promoted_rows']} promoted) | ${v['clean_spend']:,.2f} | {v['db_anomalies']} anomalies | "
+            f"{v['dom_ids_verified']} DOM IDs"
         )
 
     return 0

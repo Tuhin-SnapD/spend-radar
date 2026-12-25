@@ -73,6 +73,18 @@ CREATE TABLE IF NOT EXISTS anomaly_reviews (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS promotions (
+    source_line INTEGER PRIMARY KEY,
+    transaction_key TEXT NOT NULL UNIQUE,
+    date TEXT NOT NULL,
+    category TEXT NOT NULL,
+    department TEXT NOT NULL,
+    vendor TEXT NOT NULL,
+    amount REAL NOT NULL CHECK (amount > 0),
+    notes TEXT NOT NULL DEFAULT '',
+    promoted_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS category_stats (
     category TEXT PRIMARY KEY,
     txn_count INTEGER NOT NULL,
@@ -166,6 +178,7 @@ def load_to_sqlite(
     now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
     conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
     try:
         conn.executescript(SCHEMA_SQL)
 
@@ -254,9 +267,42 @@ def load_to_sqlite(
                     vendor = excluded.vendor,
                     raw_category = excluded.raw_category,
                     raw_vendor = excluded.raw_vendor
+                WHERE quarantine_queue.status = 'open'
                 """,
                 q_batch,
             )
+
+            # Re-apply human promotions. `transactions` was just rebuilt from the batch CSVs,
+            # which only ever hold pipeline output, so any row an FP&A analyst fixed and promoted
+            # through the API has to be put back or it would silently disappear on the next run.
+            promoted = conn.execute(
+                """
+                SELECT source_line, transaction_key, date, category, department, vendor, amount
+                FROM promotions
+                ORDER BY source_line
+                """
+            ).fetchall()
+            for row in promoted:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO transactions (
+                        source_line, date, year_month, year, category, amount, department, vendor,
+                        is_anomaly, category_median, median_multiple, anomaly_reason, raw_category, transaction_key
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, '', ?, ?)
+                    """,
+                    (
+                        row["source_line"],
+                        row["date"],
+                        row["date"][:7],
+                        int(row["date"][:4]),
+                        row["category"],
+                        float(row["amount"]),
+                        row["department"],
+                        row["vendor"],
+                        "",
+                        row["transaction_key"],
+                    ),
+                )
 
             # Refresh category stats
             conn.execute("DELETE FROM category_stats")
@@ -279,6 +325,16 @@ def load_to_sqlite(
                     for cat, st in report["category_stats"].items()
                 ],
             )
+
+            if promoted:
+                # Promoted rows change their category distribution, so re-derive stats and flags
+                # from the full transaction set rather than the batch report. Imported here to keep
+                # the module graph acyclic (src.db builds on this module).
+                from src.db import recompute_category_stats_and_anomalies
+
+                recompute_category_stats_and_anomalies(
+                    conn, float(report.get("outlier_iqr_multiplier", 3.0))
+                )
 
             # Log pipeline run
             conn.execute(

@@ -367,7 +367,7 @@ def run_cleaning(
     report_json = processed_dir / "cleaning_report.json"
 
     with clean_csv.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=CLEAN_FIELDNAMES)
+        writer = csv.DictWriter(f, fieldnames=CLEAN_FIELDNAMES, lineterminator="\n")
         writer.writeheader()
         for r in clean_rows:
             writer.writerow(
@@ -388,7 +388,7 @@ def run_cleaning(
             )
 
     with quarantine_csv.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=QUARANTINE_FIELDNAMES)
+        writer = csv.DictWriter(f, fieldnames=QUARANTINE_FIELDNAMES, lineterminator="\n")
         writer.writeheader()
         writer.writerows(quarantined_rows)
 
