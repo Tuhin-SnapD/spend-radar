@@ -1,4 +1,4 @@
-"""FastAPI backend for Northwood Spend Radar.
+"""FastAPI backend for Spend Radar.
 
 Serves the live interactive dashboard plus REST endpoints for querying spend data,
 uploading new CSV batches, resolving quarantined rows, and persisting anomaly reviews.
@@ -78,7 +78,7 @@ def create_app(
     webhook_url: str | None = None,
 ) -> FastAPI:
     app = FastAPI(
-        title="Northwood Spend Radar API",
+        title="Spend Radar API",
         version="0.3.0",
         description="Production finance spend analytics, CSV ingestion, RBAC, alerting, anomaly review, and quarantine remediation API.",
     )
@@ -216,7 +216,7 @@ def create_app(
         return StreamingResponse(
             iter([buf.getvalue()]),
             media_type="text/csv",
-            headers={"Content-Disposition": 'attachment; filename="northwood_expenses_filtered.csv"'},
+            headers={"Content-Disposition": 'attachment; filename="expenses_filtered.csv"'},
         )
 
     @app.get("/api/anomalies", dependencies=[Depends(require_viewer)])

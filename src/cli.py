@@ -1,4 +1,4 @@
-"""Unified CLI entry point for Northwood Spend Radar.
+"""Unified CLI entry point for Spend Radar.
 
 Usage:
     python -m src.cli run       # clean -> load-db -> build -> verify
@@ -116,7 +116,7 @@ def _add_common_args(parser: argparse.ArgumentParser) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="spend-radar", description="Northwood Spend Radar pipeline CLI")
+    parser = argparse.ArgumentParser(prog="spend-radar", description="Spend Radar pipeline CLI")
     sub = parser.add_subparsers(dest="command", required=True)
 
     for cmd_name, help_text in [

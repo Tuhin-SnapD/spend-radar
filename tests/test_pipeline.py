@@ -1,4 +1,4 @@
-"""Unit and integration tests for the Northwood Spend Radar Phase 1 pipeline."""
+"""Unit and integration tests for the Spend Radar Phase 1 pipeline."""
 
 from __future__ import annotations
 

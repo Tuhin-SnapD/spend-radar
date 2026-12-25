@@ -1,4 +1,4 @@
-"""Clean and standardize raw expenses CSV for Northwood Spend Radar.
+"""Clean and standardize raw expenses CSV for Spend Radar.
 
 Reads:  data/raw/expenses.csv + config/rules.json
 Writes: data/processed/expenses_cleaned.csv

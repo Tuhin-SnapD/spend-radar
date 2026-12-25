@@ -1,4 +1,4 @@
-"""SQLite service layer for Northwood Spend Radar Phase 2 API.
+"""SQLite service layer for Spend Radar Phase 2 API.
 
 Provides query, filtering, anomaly review persistence, quarantine remediation,
 and incremental CSV upload ingestion against data/expenses.db.

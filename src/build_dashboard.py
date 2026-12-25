@@ -1,4 +1,4 @@
-"""Build the self-contained Northwood Logistics QBR Spend Dashboard (dashboard/index.html).
+"""Build the self-contained Spend Radar QBR Dashboard (dashboard/index.html).
 
 Reads:  data/processed/expenses_cleaned.csv, data/processed/cleaning_report.json
 Writes: dashboard/index.html (single file, zero external dependencies, works offline via file://)
@@ -42,7 +42,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Northwood Logistics — QBR Spend Dashboard</title>
+<title>Spend Radar — Executive QBR Dashboard</title>
 <style>
   :root {
     --bg: #f1f5f9;
@@ -921,10 +921,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 <header class="topbar">
   <div class="topbar-inner">
     <div class="brand">
-      <div class="brand-mark">NL</div>
+      <div class="brand-mark">SR</div>
       <div>
-        <h1>Northwood Logistics — QBR Spend Dashboard</h1>
-        <p>Executive Overview · Prepared for Daniel Chen (VP, Finance) &amp; CEO · Source: <code>expenses.csv</code> (cleaned)</p>
+        <h1>Spend Radar — Executive QBR Dashboard</h1>
+        <p>Finance Spend Analytics &amp; Anomaly Detection · Source: <code>expenses.csv</code> (cleaned)</p>
       </div>
     </div>
     <div class="header-meta">
@@ -1204,7 +1204,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 </main>
 
 <footer class="footer">
-  <span>Northwood Spend Radar · FP&amp;A QBR Prep · Raw source <code>data/raw/expenses.csv</code> preserved untouched</span>
+  <span>Spend Radar · FP&amp;A QBR Prep · Raw source <code>data/raw/expenses.csv</code> preserved untouched</span>
   <span id="footerWindowText">Period windows derived dynamically from latest dataset date</span>
 </footer>
 
@@ -2238,7 +2238,7 @@ function downloadFilteredCsv() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "northwood_expenses_filtered.csv";
+  a.download = "expenses_filtered.csv";
   a.click();
   URL.revokeObjectURL(url);
 }

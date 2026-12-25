@@ -44,7 +44,7 @@ def test_health_and_dashboard_html(client: TestClient) -> None:
 
     page = client.get("/")
     assert page.status_code == 200
-    assert "Northwood Logistics" in page.text
+    assert "Spend Radar" in page.text
     assert "/api/bootstrap" in page.text
 
 

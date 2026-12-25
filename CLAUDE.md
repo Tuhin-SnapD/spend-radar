@@ -1,7 +1,7 @@
-# Project: Northwood Spend Radar
+# Project: Spend Radar
 
 ## What this is
-Production-ready finance data pipeline, SQLite analytics store, FastAPI live web app (with optional RBAC auth & Slack alerting), Docker packaging, GitHub Actions CI, and QBR spend dashboard for Northwood Logistics.
+Production-ready finance data pipeline, SQLite analytics store, FastAPI live web app (with optional RBAC auth & Slack alerting), Docker packaging, GitHub Actions CI, and executive QBR spend dashboard.
 
 ## Tech stack
 - Python 3.11+ (stdlib for pipeline/alerts; `fastapi` + `uvicorn` for API server)

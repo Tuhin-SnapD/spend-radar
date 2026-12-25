@@ -20,7 +20,7 @@ def build_alert_digest(
     total_pending_spend = round(sum(float(a["amount"]) for a in pending_anoms), 2)
 
     lines = [
-        f"*{context_label} — Northwood Spend Radar*",
+        f"*{context_label} — Spend Radar*",
         f"• Pending anomalies: *{len(pending_anoms)}* (${total_pending_spend:,.2f})",
         f"• Open quarantined rows: *{open_quarantine_count}*",
     ]

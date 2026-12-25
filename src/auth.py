@@ -1,4 +1,4 @@
-"""Role-based access control (RBAC) for Northwood Spend Radar API.
+"""Role-based access control (RBAC) for Spend Radar API.
 
 Two roles:
 - viewer: read-only access to dashboard and analytics endpoints

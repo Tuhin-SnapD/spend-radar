@@ -1,6 +1,6 @@
-# Northwood Spend Radar
+# Spend Radar
 
-Finance data cleaning pipeline, SQLite analytics store, **FastAPI live web app**, RBAC auth, Slack digest alerting, Docker deployment, CI, and executive QBR spend dashboard for **Northwood Logistics**.
+Finance data cleaning pipeline, SQLite analytics store, **FastAPI live web app**, RBAC auth, Slack digest alerting, Docker deployment, CI, and executive QBR spend dashboard (with 24-month expense tracking, statistical anomaly detection, CSV upload ingestion, and review workflows).
 
 ## Quick Start
 

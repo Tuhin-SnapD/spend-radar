@@ -1,7 +1,7 @@
 [project]
-name = "northwood-spend-radar"
+name = "spend-radar"
 version = "0.1.0"
-description = "Northwood Logistics finance data cleaning pipeline, SQLite store, and QBR spend dashboard"
+description = "Finance data cleaning pipeline, SQLite store, anomaly detection, FastAPI app, and QBR spend dashboard"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = []

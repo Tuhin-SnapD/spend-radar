@@ -1,1 +1,1 @@
-"""Northwood Spend Radar pipeline package."""
+"""Spend Radar pipeline package."""
