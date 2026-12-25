@@ -768,6 +768,134 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     margin-bottom: 12px;
   }
 
+  /* Live mode controls, modals & toasts */
+  .live-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(16, 185, 129, 0.18);
+    border: 1px solid rgba(52, 211, 153, 0.45);
+    color: #a7f3d0;
+    padding: 5px 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .live-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #34d399;
+    box-shadow: 0 0 6px #34d399;
+  }
+  .btn-upload {
+    background: var(--accent);
+    border: 1px solid #38bdf8;
+    color: #fff;
+    padding: 6px 12px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .btn-upload:hover { background: var(--accent-dark); }
+  .inline-input, .inline-select {
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    padding: 4px 7px;
+    font-size: 11.8px;
+    color: var(--ink);
+    background: var(--surface);
+  }
+  .inline-input { width: 150px; }
+  .btn-sm {
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--ink);
+    padding: 4px 8px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .btn-sm:hover { border-color: var(--accent); color: var(--accent-dark); }
+  .btn-sm-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn-sm-primary:hover { background: var(--accent-dark); color: #fff; }
+  .btn-sm-danger:hover { border-color: var(--anomaly); color: var(--anomaly); }
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.55);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 200;
+    padding: 16px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    background: var(--surface);
+    border-radius: 14px;
+    box-shadow: var(--shadow-lg);
+    width: 100%;
+    max-width: 490px;
+    padding: 22px 24px;
+  }
+  .modal h3 { margin: 0 0 6px; font-size: 17px; color: var(--ink); }
+  .modal p.m-sub { margin: 0 0 16px; font-size: 12.5px; color: var(--muted); }
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .form-field { display: flex; flex-direction: column; gap: 4px; }
+  .form-field.full { grid-column: 1 / -1; }
+  .form-field label { font-size: 11.5px; font-weight: 700; color: var(--ink-secondary); }
+  .form-field input, .form-field select, .form-field textarea {
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 13px;
+    font-family: inherit;
+    color: var(--ink);
+  }
+  .dropzone {
+    border: 2px dashed var(--border-strong);
+    border-radius: 10px;
+    padding: 24px 16px;
+    text-align: center;
+    background: var(--surface-subtle);
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+    margin-bottom: 12px;
+  }
+  .dropzone.drag { border-color: var(--accent); background: var(--accent-soft); }
+  .modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 16px;
+  }
+  #toast {
+    position: fixed;
+    bottom: 22px;
+    right: 22px;
+    background: #0f172a;
+    color: #fff;
+    padding: 11px 16px;
+    border-radius: 10px;
+    font-size: 12.8px;
+    font-weight: 600;
+    box-shadow: var(--shadow-lg);
+    z-index: 300;
+    opacity: 0;
+    transform: translateY(10px);
+    transition: opacity 0.2s, transform 0.2s;
+    pointer-events: none;
+    max-width: 380px;
+  }
+  #toast.show { opacity: 1; transform: translateY(0); }
+  #toast.err { background: #be123c; }
+  #toast.ok { background: #047857; }
+
   /* Responsive */
   @media (max-width: 1100px) {
     .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -800,8 +928,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       </div>
     </div>
     <div class="header-meta">
+      <span class="live-pill" id="liveBadge" style="display:none;"><span class="live-dot"></span>Live API</span>
       <span class="meta-pill" id="headerWindowPill">Data Window</span>
       <span class="meta-pill" id="headerCleanPill">— Clean Txns</span>
+      <button class="btn-upload" id="btnOpenUpload" style="display:none;">+ Upload CSV</button>
       <button class="btn-print" onclick="window.print()">Print / Save PDF</button>
     </div>
   </div>
@@ -964,6 +1094,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               <th class="right">&times; Median</th>
               <th>Window</th>
               <th>Flag Reason</th>
+              <th id="anomReviewTh" style="display:none;">FP&amp;A Review</th>
             </tr>
           </thead>
           <tbody id="anomTbody"></tbody>
@@ -1004,17 +1135,29 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             <table>
               <thead>
                 <tr>
-                  <th class="right">CSV Line</th>
+                  <th class="right">Line</th>
                   <th>Issue</th>
                   <th>Date</th>
                   <th>Category</th>
                   <th>Dept</th>
                   <th>Vendor</th>
                   <th class="right">Amount</th>
+                  <th id="quarActionTh" style="display:none;">Status / Action</th>
                 </tr>
               </thead>
               <tbody id="quarTbody"></tbody>
             </table>
+          </div>
+          <div id="runsSection" style="display:none;margin-top:18px;">
+            <h3 style="margin:0 0 8px;font-size:13.5px;color:var(--ink);">Recent Pipeline Runs &amp; Uploads</h3>
+            <div class="table-wrap" style="margin-top:0;">
+              <table>
+                <thead>
+                  <tr><th>Timestamp (UTC)</th><th class="right">Batch</th><th class="right">Clean Total</th><th class="right">Open Q</th><th class="right">Anomalies</th></tr>
+                </thead>
+                <tbody id="runsTbody"></tbody>
+              </table>
+            </div>
           </div>
         </div>
       </div>
@@ -1066,26 +1209,106 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 </footer>
 
 <div id="tooltip"></div>
+<div id="toast"></div>
+
+<!-- CSV Upload Modal (Live Mode) -->
+<div class="modal-backdrop" id="uploadModal">
+  <div class="modal">
+    <h3>Upload Expenses CSV</h3>
+    <p class="m-sub">Required columns: <code>date, category, amount, department, vendor</code>. New rows are validated, deduplicated, and merged into SQLite automatically.</p>
+    <div class="dropzone" id="dropzone">
+      <div style="font-weight:700;color:var(--ink);margin-bottom:4px;">Drop a CSV file here or click to browse</div>
+      <div id="uploadFileName" style="font-size:12px;color:var(--muted);">UTF-8 CSV file</div>
+      <input type="file" id="csvFileInput" accept=".csv,text/csv" style="display:none;" />
+    </div>
+    <div id="uploadResultBox" class="note-box" style="display:none;"></div>
+    <div class="modal-actions">
+      <button class="btn-reset" id="btnCancelUpload">Close</button>
+      <button class="btn-upload" id="btnSubmitUpload" disabled>Upload &amp; Ingest</button>
+    </div>
+  </div>
+</div>
+
+<!-- Quarantine Remediation Modal (Live Mode) -->
+<div class="modal-backdrop" id="fixModal">
+  <div class="modal">
+    <h3>Fix &amp; Promote Quarantined Row</h3>
+    <p class="m-sub" id="fixModalSub">Fill in the missing fields to promote this record into the live ledger.</p>
+    <div class="form-grid">
+      <div class="form-field">
+        <label for="fixDate">Date (YYYY-MM-DD)</label>
+        <input id="fixDate" type="date" />
+      </div>
+      <div class="form-field">
+        <label for="fixAmount">Amount (USD)</label>
+        <input id="fixAmount" type="number" step="0.01" min="0.01" placeholder="e.g. 425.00" />
+      </div>
+      <div class="form-field">
+        <label for="fixCategory">Category</label>
+        <input id="fixCategory" type="text" />
+      </div>
+      <div class="form-field">
+        <label for="fixDept">Department</label>
+        <input id="fixDept" type="text" />
+      </div>
+      <div class="form-field full">
+        <label for="fixVendor">Vendor</label>
+        <input id="fixVendor" type="text" />
+      </div>
+      <div class="form-field full">
+        <label for="fixNotes">Remediation Note (optional)</label>
+        <input id="fixNotes" type="text" placeholder="e.g. Confirmed invoice date with AP" />
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-reset" id="btnCancelFix">Cancel</button>
+      <button class="btn-upload" id="btnConfirmFix">Save &amp; Promote</button>
+    </div>
+  </div>
+</div>
 
 <script>
-const RAW_DATA = __ROWS_JSON__;
-const REPORT = __REPORT_JSON__;
+let RAW_DATA = __ROWS_JSON__;
+let REPORT = __REPORT_JSON__;
+let PIPELINE_RUNS = [];
+let IS_LIVE = false;
 
-// Row schema: [date, category, amount, department, vendor, is_anomaly, median_multiple]
-const ROWS = RAW_DATA.map(r => ({
-  date: r[0],
-  ym: r[0].slice(0, 7),
-  category: r[1],
-  amount: r[2],
-  department: r[3],
-  vendor: r[4],
-  isAnomaly: r[5] === 1,
-  multiple: r[6],
-}));
-
-const ALL_MONTHS = Array.from(new Set(ROWS.map(r => r.ym))).sort();
-const DEPARTMENTS = Array.from(new Set(ROWS.map(r => r.department))).sort();
+// Row schema: [date, category, amount, department, vendor, is_anomaly, median_multiple, transaction_key?]
+let ROWS = [];
+let ALL_MONTHS = [];
+let DEPARTMENTS = [];
 const MONTH_NAMES = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+
+function hydrateData(rawRows, report, runs = []) {
+  RAW_DATA = rawRows;
+  REPORT = report;
+  PIPELINE_RUNS = runs;
+  ROWS = RAW_DATA.map(r => ({
+    date: r[0],
+    ym: r[0].slice(0, 7),
+    category: r[1],
+    amount: r[2],
+    department: r[3],
+    vendor: r[4],
+    isAnomaly: r[5] === 1,
+    multiple: r[6],
+    txKey: r[7] || "",
+  }));
+  ALL_MONTHS = Array.from(new Set(ROWS.map(r => r.ym))).sort();
+  DEPARTMENTS = Array.from(new Set(ROWS.map(r => r.department))).sort();
+  WINDOWS = getWindows();
+
+  const curDept = state.department;
+  deptSel.innerHTML = `<option value="ALL">All Departments</option>`;
+  DEPARTMENTS.forEach(d => {
+    const opt = document.createElement("option");
+    opt.value = d;
+    opt.textContent = d;
+    deptSel.appendChild(opt);
+  });
+  deptSel.value = DEPARTMENTS.includes(curDept) ? curDept : "ALL";
+  state.department = deptSel.value;
+}
 
 const state = {
   period: "ytd",         // "ytd" | "ltm"
@@ -1161,7 +1384,7 @@ function getWindows() {
   };
 }
 
-const WINDOWS = getWindows();
+let WINDOWS = getWindows();
 
 function periodConfig() {
   if (state.period === "ytd") {
@@ -1246,14 +1469,55 @@ function hideTooltip() {
   tooltipEl.classList.remove("show");
 }
 
-// Populate department dropdown
+// Populate department dropdown (populated inside hydrateData)
 const deptSel = document.getElementById("deptSelect");
-DEPARTMENTS.forEach(d => {
-  const opt = document.createElement("option");
-  opt.value = d;
-  opt.textContent = d;
-  deptSel.appendChild(opt);
-});
+
+function showToast(msg, kind = "") {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.className = "show" + (kind ? " " + kind : "");
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => { el.className = ""; }, 3400);
+}
+
+function loadStateFromUrl() {
+  const p = new URLSearchParams(window.location.search);
+  if (p.get("period") === "ltm" || p.get("period") === "ytd") state.period = p.get("period");
+  if (p.get("anom") === "exclude" || p.get("anom") === "include") state.anomMode = p.get("anom");
+  if (p.get("trend") === "yoy" || p.get("trend") === "full") state.trendView = p.get("trend");
+  if (p.get("dept")) state.department = p.get("dept");
+  if (p.get("cat")) state.category = p.get("cat");
+  if (["anomalies", "quality", "explorer"].includes(p.get("tab"))) state.activeTab = p.get("tab");
+}
+
+function syncStateToUrl() {
+  if (!window.location.protocol.startsWith("http")) return;
+  const p = new URLSearchParams();
+  if (state.period !== "ytd") p.set("period", state.period);
+  if (state.anomMode !== "include") p.set("anom", state.anomMode);
+  if (state.trendView !== "full") p.set("trend", state.trendView);
+  if (state.department !== "ALL") p.set("dept", state.department);
+  if (state.category) p.set("cat", state.category);
+  if (state.activeTab !== "anomalies") p.set("tab", state.activeTab);
+  const qs = p.toString();
+  const next = window.location.pathname + (qs ? "?" + qs : "");
+  history.replaceState(null, "", next);
+}
+
+async function refreshFromApi() {
+  const res = await fetch("/api/bootstrap");
+  if (!res.ok) throw new Error(`Bootstrap failed (${res.status})`);
+  const data = await res.json();
+  IS_LIVE = true;
+  document.getElementById("liveBadge").style.display = "inline-flex";
+  document.getElementById("btnOpenUpload").style.display = "inline-block";
+  document.getElementById("anomReviewTh").style.display = "";
+  document.getElementById("quarActionTh").style.display = "";
+  document.getElementById("runsSection").style.display = "";
+  hydrateData(data.rows, data.report, data.pipeline_runs || []);
+  renderAuditTab();
+  renderAll();
+}
 
 // Render KPIs + Executive Insight Banner
 function renderHeaderKPIs(pc) {
@@ -1714,15 +1978,33 @@ function renderAnomaliesTab(pc) {
   }
 
   const tbody = document.getElementById("anomTbody");
+  const colSpan = IS_LIVE ? 10 : 9;
   if (!allAnoms.length) {
-    tbody.innerHTML = `<tr><td colspan="9" class="empty-state">No flagged anomalies in ${esc(state.department)} ${state.category ? "· " + esc(state.category) : ""}. Reset filters to view all 8 anomalies.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="${colSpan}" class="empty-state">No flagged anomalies in ${esc(state.department)} ${state.category ? "· " + esc(state.category) : ""}. Reset filters to view all ${REPORT.anomalies.length} anomalies.</td></tr>`;
     return;
   }
 
-  tbody.innerHTML = allAnoms.map(a => {
+  tbody.innerHTML = allAnoms.map((a, idx) => {
     let winBadge = `<span class="badge badge-neutral">Outside window</span>`;
     if (curSet.has(a.year_month)) winBadge = `<span class="badge badge-up-bad">${pc.curShort}</span>`;
     else if (priSet.has(a.year_month)) winBadge = `<span class="badge badge-info">${pc.priShort}</span>`;
+
+    const curStatus = a.review_status || "pending";
+    const curNotes = a.notes || "";
+    const reviewCell = IS_LIVE
+      ? `<td style="white-space:nowrap;">
+           <div style="display:flex;gap:5px;align-items:center;">
+             <select class="inline-select anom-status" data-idx="${idx}">
+               <option value="pending" ${curStatus === "pending" ? "selected" : ""}>Pending</option>
+               <option value="approved_onetime" ${curStatus === "approved_onetime" ? "selected" : ""}>Approved 1x</option>
+               <option value="budget_leak" ${curStatus === "budget_leak" ? "selected" : ""}>Budget Leak</option>
+               <option value="error" ${curStatus === "error" ? "selected" : ""}>Error</option>
+             </select>
+             <input class="inline-input anom-note" data-idx="${idx}" type="text" placeholder="Note…" value="${esc(curNotes)}" />
+             <button class="btn-sm btn-sm-primary anom-save" data-idx="${idx}" data-key="${esc(a.transaction_key || "")}">Save</button>
+           </div>
+         </td>`
+      : "";
 
     return `
       <tr class="row-anomaly">
@@ -1735,9 +2017,35 @@ function renderAnomaliesTab(pc) {
         <td class="right num"><span class="badge badge-up-bad">${a.median_multiple}&times;</span></td>
         <td>${winBadge}</td>
         <td style="font-size:11.8px;color:var(--ink-secondary);">${esc(a.anomaly_reason)}</td>
+        ${reviewCell}
       </tr>
     `;
   }).join("");
+
+  if (IS_LIVE) {
+    tbody.querySelectorAll(".anom-save").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const idx = btn.dataset.idx;
+        const txKey = btn.dataset.key;
+        const statusEl = tbody.querySelector(`.anom-status[data-idx="${idx}"]`);
+        const noteEl = tbody.querySelector(`.anom-note[data-idx="${idx}"]`);
+        btn.disabled = true;
+        try {
+          const res = await fetch("/api/anomalies/review", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ transaction_key: txKey, review_status: statusEl.value, notes: noteEl.value }),
+          });
+          if (!res.ok) throw new Error((await res.json()).detail || "Save failed");
+          showToast("Anomaly review saved to SQLite", "ok");
+          await refreshFromApi();
+        } catch (err) {
+          showToast(err.message, "err");
+          btn.disabled = false;
+        }
+      });
+    });
+  }
 }
 
 // Render Data Quality Audit Tab (static once)
@@ -1800,6 +2108,18 @@ function renderAuditTab() {
   };
   document.getElementById("quarTbody").innerHTML = REPORT.quarantined_rows.map(q => {
     const [lbl, cls] = issueLabels[q.issue_type] || [q.issue_type, "badge-neutral"];
+    const qStatus = q.status || "open";
+    let actionCell = "";
+    if (IS_LIVE) {
+      if (qStatus === "open") {
+        actionCell = `<td style="white-space:nowrap;">
+          <button class="btn-sm btn-sm-primary quar-fix" data-line="${q.source_line}">Fix &amp; Promote</button>
+          <button class="btn-sm btn-sm-danger quar-ignore" data-line="${q.source_line}">Ignore</button>
+        </td>`;
+      } else {
+        actionCell = `<td><span class="badge ${qStatus === "resolved" ? "badge-down-good" : "badge-neutral"}">${esc(qStatus)}</span></td>`;
+      }
+    }
     return `
     <tr>
       <td class="right num">${q.source_line}</td>
@@ -1809,9 +2129,44 @@ function renderAuditTab() {
       <td>${esc(q.department)}</td>
       <td>${esc(q.vendor)}</td>
       <td class="right num">${q.amount ? fmtMoneyExact(parseFloat(q.amount)) : "<span style='color:#94a3b8;'>—</span>"}</td>
+      ${actionCell}
     </tr>
   `;
   }).join("");
+
+  if (IS_LIVE) {
+    document.querySelectorAll(".quar-fix").forEach(btn => {
+      btn.addEventListener("click", () => openFixModal(parseInt(btn.dataset.line, 10)));
+    });
+    document.querySelectorAll(".quar-ignore").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const line = parseInt(btn.dataset.line, 10);
+        try {
+          const res = await fetch(`/api/quarantine/${line}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "ignore", notes: "Ignored via dashboard" }),
+          });
+          if (!res.ok) throw new Error((await res.json()).detail || "Failed");
+          showToast(`Row #${line} marked ignored`, "ok");
+          await refreshFromApi();
+        } catch (err) {
+          showToast(err.message, "err");
+        }
+      });
+    });
+
+    const runsBody = document.getElementById("runsTbody");
+    runsBody.innerHTML = (PIPELINE_RUNS || []).map(run => `
+      <tr>
+        <td class="num" style="font-size:11.5px;">${esc(run.run_at)}</td>
+        <td class="right num">${run.raw_row_count.toLocaleString()}</td>
+        <td class="right num">${run.clean_row_count.toLocaleString()}</td>
+        <td class="right num">${run.quarantined_row_count}</td>
+        <td class="right num">${run.anomaly_count}</td>
+      </tr>
+    `).join("");
+  }
 }
 
 // Transaction Explorer
@@ -1893,6 +2248,7 @@ function switchTab(tab) {
   state.activeTab = tab;
   document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
   document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === `panel-${tab}`));
+  syncStateToUrl();
 }
 
 // Sync control UI
@@ -1917,6 +2273,7 @@ function syncControls() {
 
 function renderAll() {
   syncControls();
+  syncStateToUrl();
   const pc = periodConfig();
   renderHeaderKPIs(pc);
   renderTrendChart(pc);
@@ -1991,9 +2348,114 @@ document.querySelectorAll("th.sortable").forEach(th => th.addEventListener("clic
   renderExplorer();
 }));
 
+// Upload modal wiring
+let selectedUploadFile = null;
+const uploadModal = document.getElementById("uploadModal");
+const dropzone = document.getElementById("dropzone");
+const csvFileInput = document.getElementById("csvFileInput");
+const btnSubmitUpload = document.getElementById("btnSubmitUpload");
+const uploadResultBox = document.getElementById("uploadResultBox");
+
+document.getElementById("btnOpenUpload").addEventListener("click", () => {
+  selectedUploadFile = null;
+  document.getElementById("uploadFileName").textContent = "UTF-8 CSV file";
+  uploadResultBox.style.display = "none";
+  btnSubmitUpload.disabled = true;
+  uploadModal.classList.add("open");
+});
+document.getElementById("btnCancelUpload").addEventListener("click", () => uploadModal.classList.remove("open"));
+dropzone.addEventListener("click", () => csvFileInput.click());
+dropzone.addEventListener("dragover", e => { e.preventDefault(); dropzone.classList.add("drag"); });
+dropzone.addEventListener("dragleave", () => dropzone.classList.remove("drag"));
+dropzone.addEventListener("drop", e => {
+  e.preventDefault();
+  dropzone.classList.remove("drag");
+  if (e.dataTransfer.files.length) setUploadFile(e.dataTransfer.files[0]);
+});
+csvFileInput.addEventListener("change", () => {
+  if (csvFileInput.files.length) setUploadFile(csvFileInput.files[0]);
+});
+function setUploadFile(file) {
+  selectedUploadFile = file;
+  document.getElementById("uploadFileName").textContent = `${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
+  btnSubmitUpload.disabled = false;
+  uploadResultBox.style.display = "none";
+}
+btnSubmitUpload.addEventListener("click", async () => {
+  if (!selectedUploadFile) return;
+  btnSubmitUpload.disabled = true;
+  try {
+    const text = await selectedUploadFile.text();
+    const res = await fetch("/api/uploads", {
+      method: "POST",
+      headers: { "Content-Type": "text/csv", "x-filename": selectedUploadFile.name },
+      body: text,
+    });
+    const payload = await res.json();
+    if (!res.ok) throw new Error(payload.detail || "Upload failed");
+    uploadResultBox.style.display = "block";
+    uploadResultBox.textContent = `Ingested ${payload.filename}: +${payload.new_transactions} new, ${payload.duplicates_skipped} duplicates skipped, ${payload.newly_quarantined} quarantined, ${payload.new_anomalies} new anomalies.`;
+    showToast(`Uploaded +${payload.new_transactions} new transactions`, "ok");
+    await refreshFromApi();
+  } catch (err) {
+    showToast(err.message, "err");
+    btnSubmitUpload.disabled = false;
+  }
+});
+
+// Quarantine fix modal wiring
+let fixingLine = null;
+const fixModal = document.getElementById("fixModal");
+function openFixModal(line) {
+  const q = REPORT.quarantined_rows.find(x => x.source_line === line);
+  if (!q) return;
+  fixingLine = line;
+  document.getElementById("fixModalSub").textContent = `CSV line #${line} (${q.issue_type.replace("_", " ")}) — supply missing values to promote.`;
+  document.getElementById("fixDate").value = q.date || "";
+  document.getElementById("fixAmount").value = q.amount || "";
+  document.getElementById("fixCategory").value = q.category || "";
+  document.getElementById("fixDept").value = q.department || "";
+  document.getElementById("fixVendor").value = q.vendor || "";
+  document.getElementById("fixNotes").value = "";
+  fixModal.classList.add("open");
+}
+document.getElementById("btnCancelFix").addEventListener("click", () => fixModal.classList.remove("open"));
+document.getElementById("btnConfirmFix").addEventListener("click", async () => {
+  if (!fixingLine) return;
+  const amtStr = document.getElementById("fixAmount").value;
+  try {
+    const res = await fetch(`/api/quarantine/${fixingLine}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "promote",
+        date: document.getElementById("fixDate").value,
+        amount: amtStr ? parseFloat(amtStr) : null,
+        category: document.getElementById("fixCategory").value,
+        department: document.getElementById("fixDept").value,
+        vendor: document.getElementById("fixVendor").value,
+        notes: document.getElementById("fixNotes").value,
+      }),
+    });
+    const payload = await res.json();
+    if (!res.ok) throw new Error(payload.detail || "Promotion failed");
+    fixModal.classList.remove("open");
+    showToast(`Row #${fixingLine} promoted to ledger`, "ok");
+    await refreshFromApi();
+  } catch (err) {
+    showToast(err.message, "err");
+  }
+});
+
 // Init
+loadStateFromUrl();
+hydrateData(RAW_DATA, REPORT, []);
+switchTab(state.activeTab);
 renderAuditTab();
 renderAll();
+if (window.location.protocol.startsWith("http")) {
+  refreshFromApi().catch(() => { /* stay in static fallback mode */ });
+}
 </script>
 </body>
 </html>

@@ -6,6 +6,7 @@ Usage:
     python -m src.cli load-db   # load processed data into data/expenses.db
     python -m src.cli build     # build self-contained dashboard/index.html
     python -m src.cli verify    # verify reconciliation, SQLite DB & dashboard HTML
+    python -m src.cli serve     # run live FastAPI web app on localhost:8000
 """
 
 from __future__ import annotations
@@ -128,7 +129,18 @@ def main(argv: list[str] | None = None) -> int:
         p = sub.add_parser(cmd_name, help=help_text)
         _add_common_args(p)
 
+    p_serve = sub.add_parser("serve", help="Run live FastAPI server (http://127.0.0.1:8000)")
+    p_serve.add_argument("--host", default="127.0.0.1", help="Bind host")
+    p_serve.add_argument("--port", type=int, default=8000, help="Bind port")
+    p_serve.add_argument("--reload", action="store_true", help="Enable auto-reload")
+
     args = parser.parse_args(argv)
+
+    if args.command == "serve":
+        import uvicorn
+
+        uvicorn.run("src.api:app", host=args.host, port=args.port, reload=args.reload)
+        return 0
 
     if args.command in ("clean", "run"):
         report = run_cleaning(raw_csv=args.raw, processed_dir=args.processed, rules_path=args.rules)
