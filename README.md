@@ -1,52 +1,410 @@
 # Spend Radar
 
-Finance data cleaning pipeline, SQLite analytics store, **FastAPI live web app**, RBAC auth, Slack digest alerting, Docker deployment, CI, and executive QBR spend dashboard (with 24-month expense tracking, statistical anomaly detection, CSV upload ingestion, and review workflows).
+**Spend Radar** is a production-ready finance data cleaning pipeline, SQLite analytics store, FastAPI web application, and interactive executive QBR spend dashboard.
+
+It takes messy multi-year expense CSV exports, standardizes categories and vendors using config-driven rules, quarantines incomplete records without dropping or fabricating data, flags statistical outliers per category, persists human review decisions in SQLite, and delivers an executive dashboard that works both **live via FastAPI** and **offline via a single self-contained HTML file**.
+
+---
+
+## Table of Contents
+
+- [Key Features](#key-features)
+- [Architecture](#architecture)
+- [Repository Layout](#repository-layout)
+- [Quick Start](#quick-start)
+- [CLI Reference](#cli-reference)
+- [Configuration](#configuration)
+- [Data Pipeline & Methodology](#data-pipeline--methodology)
+- [Sample Dataset Findings](#sample-dataset-findings)
+- [SQLite Schema & MCP Integration](#sqlite-schema--mcp-integration)
+- [API Reference & Examples](#api-reference--examples)
+- [Authentication & RBAC](#authentication--rbac)
+- [Alerting](#alerting)
+- [Testing, Linting & CI](#testing-linting--ci)
+- [Deployment](#deployment)
+- [Project Status & Future Ideas](#project-status--future-ideas)
+
+---
+
+## Key Features
+
+- **Rule-driven CSV cleaning:** Standardizes whitespace, casing, and category/vendor abbreviations from `config/rules.json`, checks duplicates, validates headers/dates/amounts, and leaves `data/raw/expenses.csv` untouched.
+- **Zero silent data loss:** Incomplete or malformed rows are routed to a dedicated `quarantine_queue` with original CSV line numbers so FP&A can fix and promote them—or ignore them with an audit note.
+- **Category-aware anomaly detection:** Flags extreme spend outliers per category using Tukey's extreme fence (`Q3 + 3 × IQR`), separating high-ticket categories (e.g., Professional Services) from low-ticket ones (e.g., Office Supplies).
+- **Dynamic period rollovers:** Automatically derives YTD, Prior YTD, and Trailing 12-Month (LTM) comparison windows from the latest transaction date in the dataset—no hardcoded dates.
+- **Dual-mode dashboard (Live & Offline):**
+  - Open `dashboard/index.html` directly via `file://` for zero-dependency, offline read-only reporting.
+  - Serve via FastAPI (`python -m src.cli serve`) to unlock **Live API mode**: URL-synced shareable filters, drag-and-drop CSV uploads, persistent anomaly reviews, quarantine fix-and-promote modals, and run history logs.
+- **Optional RBAC security:** Open by default for local development; toggle token-based `viewer` (read-only) and `editor` (read/write) roles with Bearer tokens, `X-API-Key`, or HttpOnly session cookies.
+- **Slack / webhook alerting:** Generates executive digests of pending anomalies and open quarantined rows, supports dry-run previews, and auto-triggers on CSV uploads with new flags.
+- **CI & Docker ready:** Includes `Dockerfile`, `docker-compose.yml`, `/healthz` checks, `pytest` suite, `ruff` linting, inline JS syntax checks, and GitHub Actions CI.
+
+---
+
+## Architecture
+
+```text
+config/rules.json ─────┐
+                       ▼
+data/raw/expenses.csv ─► src/clean_expenses.py ─► data/processed/
+                                                   ├── expenses_cleaned.csv
+                                                   ├── expenses_quarantined.csv
+                                                   └── cleaning_report.json
+                                                          │
+                              ┌───────────────────────────┴──────────────────┐
+                              ▼                                              ▼
+                       src/load_db.py                              src/build_dashboard.py
+                              │                                              │
+                              ▼                                              ▼
+                       data/expenses.db                            dashboard/index.html
+                   (SQLite + views + audit)                       (offline file:// mode)
+                              │                                              │
+                              └─────────────► src/api.py (FastAPI) ◄─────────┘
+                                               ├── src/db.py (queries, uploads, reviews)
+                                               ├── src/auth.py (optional viewer/editor RBAC)
+                                               └── src/alerts.py (Slack digest webhooks)
+```
+
+---
+
+## Repository Layout
+
+```text
+.
+├── .github/workflows/ci.yml    # Lint, pipeline verify, pytest, JS check, Docker build & smoke test
+├── .mcp.json                   # MCP server config (Playwright + SQLite -> data/expenses.db)
+├── .env.example                # Environment variable template (auth tokens, Slack webhook, port)
+├── .dockerignore
+├── Dockerfile                  # Non-root python:3.12-slim container with /healthz check
+├── docker-compose.yml          # Local container setup with persistent ./data volume
+├── pyproject.toml              # Package metadata, CLI script, pytest & ruff configuration
+├── CLAUDE.md                   # Concise architecture & convention guide for coding agents
+├── config/
+│   └── rules.json              # Required columns, date format, IQR multiplier, aliases
+├── data/
+│   ├── raw/
+│   │   └── expenses.csv        # Original 2,108-row extract (never mutated)
+│   ├── processed/
+│   │   ├── expenses_cleaned.csv
+│   │   ├── expenses_quarantined.csv
+│   │   └── cleaning_report.json
+│   └── expenses.db             # SQLite DB (gitignored; auto-built by pipeline or API startup)
+├── dashboard/
+│   └── index.html              # Self-contained dashboard (offline + auto-upgrades on HTTP)
+├── docs/
+│   └── brief.md                # Sample stakeholder brief that initiated the dashboard
+├── src/
+│   ├── cli.py                  # Unified CLI (run, clean, load-db, build, verify, serve)
+│   ├── clean_expenses.py       # Validation, normalization, quarantine, outlier detection
+│   ├── load_db.py              # Idempotent SQLite loader & analytical views
+│   ├── db.py                   # SQLite query, upload ingestion & review service layer
+│   ├── api.py                  # FastAPI app serving / and /api/* endpoints
+│   ├── auth.py                 # Constant-time token verification & RBAC dependencies
+│   ├── alerts.py               # Slack-compatible digest builder & webhook sender
+│   └── build_dashboard.py      # Generates dashboard/index.html
+└── tests/
+    ├── test_pipeline.py        # Cleaning, dynamic rollover, SQLite & reconciliation tests
+    ├── test_api.py             # API integration, CSV upload & workflow persistence tests
+    └── test_phase3.py          # Auth/RBAC, cookie login & Slack alerting tests
+```
+
+---
 
 ## Quick Start
 
+### Prerequisites
+- **Python 3.11+** (the batch pipeline uses only the Python standard library)
+- **Optional for live web app:** `fastapi` and `uvicorn`
+- **Optional for tests/checks:** `pytest`, `httpx`, `ruff`, and Node.js (for JS syntax check)
+- **Optional for containerized run:** Docker / Docker Compose
+
+### Option 1 — Run the Batch Pipeline (Zero Extra Dependencies)
+
 ```bash
-python -m src.cli run      # clean -> load SQLite -> build dashboard -> verify
-python -m src.cli serve    # launch live app at http://127.0.0.1:8000
+python -m src.cli run
 ```
 
-Or run with Docker:
+This runs all four stages sequentially: `clean` → `load-db` → `build` → `verify`.  
+Open `dashboard/index.html` directly in any browser for the offline interactive dashboard.
+
+### Option 2 — Launch the Live Web App
+
+Install optional server dependencies if not already installed:
+
+```bash
+pip install "fastapi>=0.115" "uvicorn>=0.30"
+```
+
+Start the server:
+
+```bash
+python -m src.cli serve
+```
+
+Visit **http://127.0.0.1:8000**.  
+The UI automatically detects HTTP serving, displays the **`Live API`** indicator, syncs filters to URL query parameters (for shareable executive links), and enables CSV uploads, anomaly reviews, and quarantine remediation.
+
+### Option 3 — Run with Docker
 
 ```bash
 cp .env.example .env
 docker compose up --build
 ```
 
-*(You can also open `dashboard/index.html` directly via `file://` for offline read-only mode.)*
+Data persists on the host via the `./data:/app/data` volume mount. Visit **http://127.0.0.1:8000** (or `GET /healthz`).
 
-## Commands
+---
+
+## CLI Reference
 
 ```bash
-python -m src.cli clean | load-db | build | verify | serve
-python -m pytest
-python -m ruff check src tests
+python -m src.cli <command> [options]
 ```
 
-## API & Auth
+| Command | Description |
+| --- | --- |
+| `run` | Runs the full pipeline: `clean` → `load-db` → `build` → `verify`. |
+| `clean` | Reads raw CSV + `config/rules.json`, writes `data/processed/*`. |
+| `load-db` | Idempotently loads `data/processed/*` into SQLite (`data/expenses.db`). |
+| `build` | Embeds processed data into self-contained `dashboard/index.html`. |
+| `verify` | Checks row/dollar reconciliation across raw CSV, cleaned CSV, quarantined CSV, SQLite DB, and dashboard HTML DOM IDs. |
+| `serve` | Starts the FastAPI web server with `uvicorn`. |
 
-Auth is disabled by default for local dev. In production, copy `.env.example` → `.env` and set `SPEND_RADAR_VIEWER_TOKEN` (read-only) and/or `SPEND_RADAR_EDITOR_TOKEN` (full read/write). Tokens are accepted via `Authorization: Bearer <token>`, `X-API-Key: <token>`, or `POST /api/auth/login` (HttpOnly cookie).
+**Batch flags** (`run`, `clean`, `load-db`, `build`, `verify`):
+- `--raw` — path to raw input CSV (default: `data/raw/expenses.csv`)
+- `--rules` — path to rules JSON (default: `config/rules.json`)
+- `--processed` — output directory for cleaned CSVs & report (default: `data/processed`)
+- `--db` — SQLite database path (default: `data/expenses.db`)
+- `--out` — generated dashboard HTML path (default: `dashboard/index.html`)
 
-| Method | Path | Role | Description |
+**Server flags** (`serve`):
+- `--host` — bind address (default: `127.0.0.1`)
+- `--port` — bind port (default: `8000`)
+- `--reload` — enable auto-reload during development
+
+---
+
+## Configuration
+
+### Business Rules (`config/rules.json`)
+
+```json
+{
+  "required_columns": ["date", "category", "amount", "department", "vendor"],
+  "date_format": "%Y-%m-%d",
+  "outlier_iqr_multiplier": 3.0,
+  "category_aliases": {
+    "it": "IT",
+    "i.t.": "IT",
+    "information technology": "IT",
+    "mktg": "Marketing",
+    "equip": "Equipment",
+    "prof svcs": "Professional Services"
+  },
+  "vendor_aliases": {}
+}
+```
+
+- **`required_columns`** — validated on both batch runs and API CSV uploads.
+- **`outlier_iqr_multiplier`** — controls Tukey fence strictness (`Q3 + mult × IQR`; default `3.0` flags extreme outliers).
+- **`category_aliases` / `vendor_aliases`** — case-insensitive mappings collapsed after whitespace trimming.
+
+### Environment Variables (`.env`)
+
+Copy `.env.example` to `.env` to configure runtime behavior:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SPEND_RADAR_AUTH_ENABLED` | `false` *(auto `true` if any token is set)* | Enables RBAC enforcement on `/api/*`. |
+| `SPEND_RADAR_VIEWER_TOKEN` | *(empty)* | Read-only access token (`viewer` role). |
+| `SPEND_RADAR_EDITOR_TOKEN` | *(empty)* | Full read/write access token (`editor` role). |
+| `SPEND_RADAR_SLACK_WEBHOOK_URL` | *(empty)* | Optional Slack incoming webhook URL for digests. |
+| `PORT` | `8000` | HTTP server port (used by Docker / PaaS hosts). |
+
+Generate a strong token with:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+---
+
+## Data Pipeline & Methodology
+
+1. **Header & format validation:** Fails loudly if required CSV columns are missing; reads raw files with `utf-8-sig` (handles BOMs cleanly).
+2. **Whitespace & alias normalization:** Trims leading/trailing/duplicate spaces and normalizes categories and vendors via `config/rules.json`.
+3. **Quarantine checks:** Holds out incomplete or invalid rows into `data/processed/expenses_quarantined.csv` and `quarantine_queue` with one of the following issue codes:
+   - `missing_date`, `invalid_date`
+   - `missing_amount`, `invalid_amount`, `non_positive_amount`
+   - `missing_dimension` (blank category, department, or vendor)
+   - `exact_duplicate` (matching normalized date, category, amount, department, and lowercase vendor)
+4. **Per-category outlier flagging:** Computes quartiles (`Q1`, `median`, `Q3`, `IQR`) independently for each category (for categories with ≥ 4 transactions) and flags transactions where `amount > Q3 + multiplier × IQR`.
+5. **Dynamic comparison windows:** Uses `max(date)` to compute:
+   - **YTD:** `Jan` through `latest_month` of `latest_year` vs. the same months in `latest_year - 1`.
+   - **LTM:** the trailing 12 calendar months vs. the preceding 12 calendar months.
+6. **Idempotent SQLite loading:** Refreshes `transactions` and `category_stats` atomically while preserving existing decisions/notes in `anomaly_reviews` and `quarantine_queue`, and appends an execution record to `pipeline_runs`.
+
+---
+
+## Sample Dataset Findings
+
+With the included sample dataset (`2024-05-01` to `2026-04-30`):
+
+- **Row reconciliation:** `2,108` raw → `2,098` clean + `10` quarantined (`5` missing date, `5` missing amount; `0` duplicates).
+- **Normalization:** `52` raw category strings collapsed into `7` canonical categories (`307` rows standardized); `83` raw vendor strings normalized into `36` clean vendors.
+- **Total clean spend:** `$1,550,015.31` (plus `$3,146.91` held out in missing-date quarantine rows).
+
+| Period Comparison | Headline Spend | Prior Period | Headline YoY | Ex-Anomalies Baseline YoY |
+| --- | --- | --- | --- | --- |
+| **YTD (Jan–Apr '26 vs. '25)** | `$293,809.57` | `$183,061.36` | **`+60.5%`** | **`+10.2%`** (`$201,809.57` vs. `$183,061.36`) |
+| **LTM (May '25–Apr '26 vs. Prior 12M)** | `$915,932.95` | `$634,082.36` | **`+44.5%`** | **`+11.7%`** (`$677,232.95` vs. `$606,082.36`) |
+
+`8` extreme outliers totaling `$266,700.00` are flagged across all categories—including three Q1 2026 charges (`AWS`, `Dell`, `Google Ads` totaling `$92,000.00`) that account for most of the headline YTD spike.
+
+---
+
+## SQLite Schema & MCP Integration
+
+Running `python -m src.cli run` (or starting the API server) builds `data/expenses.db` with:
+
+| Object | Type | Purpose |
+| --- | --- | --- |
+| `transactions` | Table | Cleaned transactions with `transaction_key`, anomaly flags, and category medians. |
+| `quarantine_queue` | Table | Incomplete rows with persistent `status` (`open`, `resolved`, `ignored`) and notes. |
+| `anomaly_reviews` | Table | Persistent review workflow (`pending`, `approved_onetime`, `budget_leak`, `error`). |
+| `category_stats` | Table | Per-category count, median, quartiles, IQR, and extreme outlier fence. |
+| `pipeline_runs` | Table | Audit log of batch runs and CSV uploads. |
+| `v_monthly_summary` | View | Monthly total, baseline, anomaly spend, and transaction counts. |
+| `v_category_summary` | View | Spend, average ticket, transaction count, and anomaly count by category. |
+| `v_open_anomalies` | View | Flagged anomalies joined with their latest review status and notes. |
+
+### MCP Servers (`.mcp.json`)
+
+The repo includes a project-level `.mcp.json` configuring two MCP servers:
+- **`sqlite`** — connects `mcp-server-sqlite` directly to `data/expenses.db` for natural-language SQL queries over the ledger and views.
+- **`playwright`** — configures `@playwright/mcp@latest` for browser inspection and UI verification *(note: `.mcp.json` uses Windows `cmd /c npx` syntax; adjust to `npx` on macOS/Linux)*.
+
+---
+
+## API Reference & Examples
+
+Interactive OpenAPI docs are available at **`/docs`** when running the server.
+
+| Method | Endpoint | Min Role | Description |
 | --- | --- | --- | --- |
-| `GET` | `/healthz` | Public | Health check & live DB counts |
-| `GET` | `/` | Public | Interactive dashboard UI |
-| `GET` | `/api/auth/me` | Public | Auth status & active role |
-| `POST` | `/api/auth/login` / `logout` | Public | Cookie sign-in / sign-out |
-| `GET` | `/api/bootstrap`, `/api/summary`, `/api/transactions`, `/api/runs` | Viewer | Live analytics & audit data |
-| `GET` | `/api/export/transactions.csv` | Viewer | Filtered CSV download |
-| `GET` | `/api/anomalies`, `/api/quarantine` | Viewer | Flagged anomalies & quarantined rows |
-| `GET` | `/api/alerts/preview` | Viewer | Preview Slack digest payload |
-| `PATCH` | `/api/anomalies/review` | Editor | Save review status & notes |
-| `PATCH` | `/api/quarantine/{source_line}` | Editor | Fix & promote or ignore row |
-| `POST` | `/api/uploads` | Editor | Incremental CSV upload (+ auto alert digest) |
-| `POST` | `/api/alerts/send` | Editor | Dispatch digest to Slack webhook |
+| `GET` | `/healthz` | Public | Health check & live row/quarantine/anomaly counts. |
+| `GET` | `/` | Public | Serves the interactive dashboard UI. |
+| `GET` | `/api/auth/me` | Public | Returns `{auth_enabled, authenticated, role}`. |
+| `POST` | `/api/auth/login` | Public | Validates token and sets an HttpOnly session cookie. |
+| `POST` | `/api/auth/logout` | Public | Clears the session cookie. |
+| `GET` | `/api/bootstrap` | Viewer | Initial live state (`rows`, `report`, `pipeline_runs`). |
+| `GET` | `/api/summary` | Viewer | Dynamic KPI summary (`period`, `anom_mode`, `department`, `category`). |
+| `GET` | `/api/transactions` | Viewer | Server-side search, filter, sort, and pagination. |
+| `GET` | `/api/export/transactions.csv` | Viewer | Downloads filtered transactions as CSV. |
+| `GET` | `/api/anomalies` | Viewer | Lists flagged anomalies with review status & notes. |
+| `GET` | `/api/quarantine` | Viewer | Lists open, resolved, and ignored quarantined rows. |
+| `GET` | `/api/runs` | Viewer | Returns recent pipeline runs and upload history. |
+| `GET` | `/api/alerts/preview` | Viewer | Previews the current Slack digest payload. |
+| `PATCH` | `/api/anomalies/review` | Editor | Updates anomaly review status and notes (JSON body). |
+| `PATCH` | `/api/quarantine/{source_line}` | Editor | Fixes & promotes a quarantined row into the ledger, or ignores it. |
+| `POST` | `/api/uploads` | Editor | Incrementally ingests CSV (`text/csv` body or JSON `{filename, content}`). |
+| `POST` | `/api/alerts/send` | Editor | Sends the digest to the Slack webhook (or dry-runs if unset). |
 
-## Roadmap Status
+### Examples
 
-- **Phase 1 (Done):** Config-driven rules, dynamic YTD/LTM windows, SQLite store, unified CLI, `pytest` suite, and `ruff` linting.
-- **Phase 2 (Done):** FastAPI backend, incremental CSV upload, persistent anomaly reviews, quarantine fix & promote workflow, URL-synced shareable links, and API tests.
-- **Phase 3 (Done):** Optional RBAC (`viewer` / `editor`), Slack webhook alerting, `Dockerfile` + `docker-compose.yml`, `.env.example`, GitHub Actions CI, and Phase 3 test suite.
+```bash
+# Health check
+curl http://127.0.0.1:8000/healthz
+
+# YTD baseline summary (excluding anomalies)
+curl "http://127.0.0.1:8000/api/summary?period=ytd&anom_mode=exclude"
+
+# Incremental CSV upload (raw text/csv body — no multipart needed)
+curl -X POST http://127.0.0.1:8000/api/uploads \
+  -H "Content-Type: text/csv" \
+  -H "X-Filename: may_2026.csv" \
+  --data-binary @may_2026.csv
+
+# Promote a quarantined row by supplying its missing date
+curl -X PATCH http://127.0.0.1:8000/api/quarantine/2105 \
+  -H "Content-Type: application/json" \
+  -d '{"action":"promote","date":"2026-04-28","notes":"Confirmed invoice date"}'
+
+# Save an anomaly review decision
+curl -X PATCH http://127.0.0.1:8000/api/anomalies/review \
+  -H "Content-Type: application/json" \
+  -d '{"transaction_key":"2025-11-04|Professional Services|85000.00|Finance|reed & co legal","review_status":"approved_onetime","notes":"Annual retainer"}'
+```
+
+*(When auth is enabled, include `-H "Authorization: Bearer <token>"` or `-H "X-API-Key: <token>"`.)*
+
+---
+
+## Authentication & RBAC
+
+- **Local dev default:** Auth is disabled when neither `SPEND_RADAR_AUTH_ENABLED=true` nor tokens are set, returning `role: "editor"`.
+- **Production:** Setting `SPEND_RADAR_VIEWER_TOKEN` and/or `SPEND_RADAR_EDITOR_TOKEN` automatically enables RBAC:
+  - Unauthenticated requests to `/api/*` receive `401 Unauthorized` (`/healthz`, `/`, and `/api/auth/*` remain public).
+  - `viewer` tokens can read all analytics/exports/previews and receive `403 Forbidden` on mutation endpoints.
+  - `editor` tokens have full read/write access.
+  - Comparisons use `secrets.compare_digest` to prevent timing attacks.
+
+---
+
+## Alerting
+
+`src/alerts.py` formats a Slack-compatible digest containing the count and total value of **pending** anomalies (reviewed anomalies are automatically excluded), open quarantined rows, and the top 5 flagged charges.
+
+- Preview anytime via `GET /api/alerts/preview`.
+- Trigger manually via `POST /api/alerts/send` (dry-runs cleanly if `SPEND_RADAR_SLACK_WEBHOOK_URL` is unset).
+- Automatically generated and included in `POST /api/uploads` responses whenever an upload introduces new anomalies or quarantined rows (and dispatched if a webhook URL is configured).
+
+---
+
+## Testing, Linting & CI
+
+Run locally:
+
+```bash
+python -m pytest -v
+python -m ruff check src tests
+python -m src.cli verify
+```
+
+The test suite (`19` tests across `tests/`) covers:
+- Rule loading, header validation, normalization, quarantine, deduplication, and outlier detection.
+- Dynamic YTD/LTM window rollover (including May 2026 and Jan 2027).
+- Full raw-to-SQLite-to-dashboard row and dollar reconciliation.
+- Preservation of human `anomaly_reviews` and `quarantine_queue` decisions across re-runs.
+- FastAPI endpoints, CSV upload merging, quarantine promotion, RBAC `401`/`403`/cookie flows, and Slack alerting.
+
+**GitHub Actions (`.github/workflows/ci.yml`)** runs on every push and PR to `main`:
+1. `ruff check src tests`
+2. `python -m src.cli run`
+3. `pytest -v`
+4. `node --check` on embedded JavaScript inside `dashboard/index.html`
+5. `docker build` + live container `/healthz` smoke test
+
+---
+
+## Deployment
+
+The included `Dockerfile` runs as a non-root user (`appuser`), respects the `PORT` environment variable, seeds `data/expenses.db` automatically if empty, and configures a Docker `HEALTHCHECK` against `/healthz`.
+
+It can be deployed directly to **Railway**, **Render**, **Fly.io**, or **Google Cloud Run** with:
+- Environment variables from `.env.example` (set strong `SPEND_RADAR_VIEWER_TOKEN` and `SPEND_RADAR_EDITOR_TOKEN`).
+- A persistent volume mounted at `/app/data` (or swap SQLite for managed Postgres when scaling to multiple replicas).
+
+---
+
+## Project Status & Future Ideas
+
+- **Phase 1 — Complete:** Config-driven rules, dynamic YTD/LTM windows, SQLite analytics store, unified CLI, `pytest` suite, and `ruff` linting.
+- **Phase 2 — Complete:** FastAPI backend, live dashboard API mode, URL-synced filters, CSV upload modal, anomaly review workflow, and quarantine fix-and-promote UI.
+- **Phase 3 — Complete:** Optional RBAC auth (`viewer`/`editor`), Slack webhook alerting, Docker packaging, `.env.example`, GitHub Actions CI, and Phase 3 test suite.
+
+Potential next enhancements:
+- Browser sign-in modal UI for cookie auth when `auth_enabled: true`.
+- Postgres/SQLAlchemy backend option for multi-replica production deployments.
+- Scheduled ingestion (e.g., S3/Google Drive/ERP pull) and Playwright E2E tests in CI.
+- Department budget targets to compare actual spend against plan in addition to YoY.
