@@ -1,0 +1,292 @@
+{
+  "raw_row_count": 2108,
+  "clean_row_count": 2098,
+  "quarantined_row_count": 10,
+  "missing_date_rows": 5,
+  "missing_date_spend": 3146.91,
+  "missing_amount_rows": 5,
+  "duplicate_rows_removed": 0,
+  "raw_unique_categories": 52,
+  "clean_unique_categories": 7,
+  "category_rows_normalized": 307,
+  "category_whitespace_trimmed": 110,
+  "raw_unique_vendors": 83,
+  "clean_unique_vendors": 36,
+  "vendor_whitespace_trimmed": 88,
+  "raw_unique_departments": 5,
+  "clean_unique_departments": 5,
+  "department_whitespace_trimmed": 0,
+  "date_min": "2024-05-01",
+  "date_max": "2026-04-30",
+  "total_clean_spend": 1550015.31,
+  "anomaly_count": 8,
+  "anomaly_total_spend": 266700.0,
+  "category_stats": {
+    "IT": {
+      "count": 566,
+      "median": 415.4,
+      "q1": 235.19,
+      "q3": 635.88,
+      "iqr": 400.69,
+      "extreme_fence": 1837.94
+    },
+    "Marketing": {
+      "count": 443,
+      "median": 557.37,
+      "q1": 356.55,
+      "q3": 822.59,
+      "iqr": 466.04,
+      "extreme_fence": 2220.71
+    },
+    "Professional Services": {
+      "count": 67,
+      "median": 3429.67,
+      "q1": 1945.9,
+      "q3": 4767.96,
+      "iqr": 2822.06,
+      "extreme_fence": 13234.12
+    },
+    "Travel": {
+      "count": 370,
+      "median": 372.26,
+      "q1": 235.43,
+      "q3": 555.04,
+      "iqr": 319.61,
+      "extreme_fence": 1513.87
+    },
+    "Equipment": {
+      "count": 200,
+      "median": 570.32,
+      "q1": 382.6,
+      "q3": 868.42,
+      "iqr": 485.82,
+      "extreme_fence": 2325.89
+    },
+    "Office Supplies": {
+      "count": 256,
+      "median": 116.23,
+      "q1": 75.89,
+      "q3": 166.97,
+      "iqr": 91.08,
+      "extreme_fence": 440.21
+    },
+    "Facilities": {
+      "count": 196,
+      "median": 1032.93,
+      "q1": 745.5,
+      "q3": 1524.45,
+      "iqr": 778.96,
+      "extreme_fence": 3861.32
+    }
+  },
+  "quarantined_rows": [
+    {
+      "source_line": 54,
+      "issue_type": "missing_amount",
+      "date": "2024-05-19",
+      "category": "Marketing",
+      "amount": "",
+      "department": "HR",
+      "vendor": "Canva",
+      "raw_category": "Marketing",
+      "raw_vendor": " Canva  "
+    },
+    {
+      "source_line": 234,
+      "issue_type": "missing_amount",
+      "date": "2024-07-18",
+      "category": "IT",
+      "amount": "",
+      "department": "Engineering",
+      "vendor": "Atlassian",
+      "raw_category": "IT",
+      "raw_vendor": "Atlassian"
+    },
+    {
+      "source_line": 828,
+      "issue_type": "missing_amount",
+      "date": "2025-02-23",
+      "category": "Professional Services",
+      "amount": "",
+      "department": "Operations",
+      "vendor": "Mercer Consulting",
+      "raw_category": "Professional Services",
+      "raw_vendor": "Mercer Consulting"
+    },
+    {
+      "source_line": 1064,
+      "issue_type": "missing_amount",
+      "date": "2025-05-20",
+      "category": "Marketing",
+      "amount": "",
+      "department": "Engineering",
+      "vendor": "HubSpot",
+      "raw_category": "Marketing",
+      "raw_vendor": "HubSpot"
+    },
+    {
+      "source_line": 2011,
+      "issue_type": "missing_amount",
+      "date": "2026-03-30",
+      "category": "Facilities",
+      "amount": "",
+      "department": "HR",
+      "vendor": "Pacific Gas & Electric",
+      "raw_category": "FACILITIES",
+      "raw_vendor": "Pacific Gas & Electric"
+    },
+    {
+      "source_line": 2105,
+      "issue_type": "missing_date",
+      "date": "",
+      "category": "Marketing",
+      "amount": "171.70",
+      "department": "HR",
+      "vendor": "LinkedIn Ads",
+      "raw_category": "Marketing",
+      "raw_vendor": "LinkedIn Ads"
+    },
+    {
+      "source_line": 2106,
+      "issue_type": "missing_date",
+      "date": "",
+      "category": "Facilities",
+      "amount": "571.52",
+      "department": "Operations",
+      "vendor": "WeWork",
+      "raw_category": "Facilities",
+      "raw_vendor": "WeWork"
+    },
+    {
+      "source_line": 2107,
+      "issue_type": "missing_date",
+      "date": "",
+      "category": "Facilities",
+      "amount": "689.18",
+      "department": "Engineering",
+      "vendor": "Pacific Gas & Electric",
+      "raw_category": "Facilities",
+      "raw_vendor": "Pacific Gas & Electric"
+    },
+    {
+      "source_line": 2108,
+      "issue_type": "missing_date",
+      "date": "",
+      "category": "Office Supplies",
+      "amount": "202.04",
+      "department": "Sales",
+      "vendor": "Amazon Business",
+      "raw_category": "Office Supplies",
+      "raw_vendor": "Amazon Business"
+    },
+    {
+      "source_line": 2109,
+      "issue_type": "missing_date",
+      "date": "",
+      "category": "Facilities",
+      "amount": "1512.47",
+      "department": "Engineering",
+      "vendor": "WeWork",
+      "raw_category": " Facilities  ",
+      "raw_vendor": "WeWork"
+    }
+  ],
+  "anomalies": [
+    {
+      "date": "2025-11-04",
+      "year_month": "2025-11",
+      "category": "Professional Services",
+      "department": "Finance",
+      "vendor": "Reed & Co Legal",
+      "amount": 85000.0,
+      "category_median": 3429.67,
+      "median_multiple": 24.8,
+      "source_line": 1602,
+      "anomaly_reason": "24.8x Professional Services median ($3,429.67); exceeds Q3+3xIQR fence ($13,234.12)"
+    },
+    {
+      "date": "2025-09-12",
+      "year_month": "2025-09",
+      "category": "Marketing",
+      "department": "Sales",
+      "vendor": "LinkedIn Ads",
+      "amount": 45000.0,
+      "category_median": 557.37,
+      "median_multiple": 80.7,
+      "source_line": 1426,
+      "anomaly_reason": "80.7x Marketing median ($557.37); exceeds Q3+3xIQR fence ($2,220.71)"
+    },
+    {
+      "date": "2026-01-08",
+      "year_month": "2026-01",
+      "category": "IT",
+      "department": "Engineering",
+      "vendor": "AWS",
+      "amount": 35000.0,
+      "category_median": 415.4,
+      "median_multiple": 84.3,
+      "source_line": 1790,
+      "anomaly_reason": "84.3x IT median ($415.40); exceeds Q3+3xIQR fence ($1,837.94)"
+    },
+    {
+      "date": "2026-03-18",
+      "year_month": "2026-03",
+      "category": "Marketing",
+      "department": "Sales",
+      "vendor": "Google Ads",
+      "amount": 32000.0,
+      "category_median": 557.37,
+      "median_multiple": 57.4,
+      "source_line": 1963,
+      "anomaly_reason": "57.4x Marketing median ($557.37); exceeds Q3+3xIQR fence ($2,220.71)"
+    },
+    {
+      "date": "2024-12-01",
+      "year_month": "2024-12",
+      "category": "Facilities",
+      "department": "Operations",
+      "vendor": "WeWork",
+      "amount": 28000.0,
+      "category_median": 1032.93,
+      "median_multiple": 27.1,
+      "source_line": 614,
+      "anomaly_reason": "27.1x Facilities median ($1,032.93); exceeds Q3+3xIQR fence ($3,861.32)"
+    },
+    {
+      "date": "2026-02-15",
+      "year_month": "2026-02",
+      "category": "Equipment",
+      "department": "Engineering",
+      "vendor": "Dell",
+      "amount": 25000.0,
+      "category_median": 570.32,
+      "median_multiple": 43.8,
+      "source_line": 1888,
+      "anomaly_reason": "43.8x Equipment median ($570.32); exceeds Q3+3xIQR fence ($2,325.89)"
+    },
+    {
+      "date": "2025-07-22",
+      "year_month": "2025-07",
+      "category": "Travel",
+      "department": "Sales",
+      "vendor": "United Airlines",
+      "amount": 12500.0,
+      "category_median": 372.26,
+      "median_multiple": 33.6,
+      "source_line": 1260,
+      "anomaly_reason": "33.6x Travel median ($372.26); exceeds Q3+3xIQR fence ($1,513.87)"
+    },
+    {
+      "date": "2025-08-30",
+      "year_month": "2025-08",
+      "category": "Office Supplies",
+      "department": "Operations",
+      "vendor": "Amazon Business",
+      "amount": 4200.0,
+      "category_median": 116.23,
+      "median_multiple": 36.1,
+      "source_line": 1385,
+      "anomaly_reason": "36.1x Office Supplies median ($116.23); exceeds Q3+3xIQR fence ($440.21)"
+    }
+  ]
+}

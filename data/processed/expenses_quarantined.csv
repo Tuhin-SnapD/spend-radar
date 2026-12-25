@@ -1,0 +1,11 @@
+source_line,issue_type,date,category,amount,department,vendor,raw_category,raw_vendor
+54,missing_amount,2024-05-19,Marketing,,HR,Canva,Marketing, Canva  
+234,missing_amount,2024-07-18,IT,,Engineering,Atlassian,IT,Atlassian
+828,missing_amount,2025-02-23,Professional Services,,Operations,Mercer Consulting,Professional Services,Mercer Consulting
+1064,missing_amount,2025-05-20,Marketing,,Engineering,HubSpot,Marketing,HubSpot
+2011,missing_amount,2026-03-30,Facilities,,HR,Pacific Gas & Electric,FACILITIES,Pacific Gas & Electric
+2105,missing_date,,Marketing,171.70,HR,LinkedIn Ads,Marketing,LinkedIn Ads
+2106,missing_date,,Facilities,571.52,Operations,WeWork,Facilities,WeWork
+2107,missing_date,,Facilities,689.18,Engineering,Pacific Gas & Electric,Facilities,Pacific Gas & Electric
+2108,missing_date,,Office Supplies,202.04,Sales,Amazon Business,Office Supplies,Amazon Business
+2109,missing_date,,Facilities,1512.47,Engineering,WeWork, Facilities  ,WeWork

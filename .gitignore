@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+venv/
+dist/
+build/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Local SQLite database (rebuilt from pipeline)
+data/*.db
+data/*.db-journal
+data/*.db-shm
+data/*.db-wal
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
