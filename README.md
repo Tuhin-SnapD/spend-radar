@@ -18,6 +18,7 @@ It takes messy multi-year expense CSV exports, standardizes categories and vendo
 - [Architecture](#architecture)
 - [Repository Layout](#repository-layout)
 - [Quick Start](#quick-start)
+- [Dashboard Views & URL Filters](#dashboard-views--url-filters)
 - [CLI Reference](#cli-reference)
 - [Configuration](#configuration)
 - [Data Pipeline & Methodology](#data-pipeline--methodology)
@@ -25,9 +26,11 @@ It takes messy multi-year expense CSV exports, standardizes categories and vendo
 - [SQLite Schema & MCP Integration](#sqlite-schema--mcp-integration)
 - [API Reference & Examples](#api-reference--examples)
 - [Authentication & RBAC](#authentication--rbac)
+- [Security Considerations](#security-considerations)
 - [Alerting](#alerting)
 - [Testing, Linting & CI](#testing-linting--ci)
 - [Deployment](#deployment)
+- [Troubleshooting](#troubleshooting)
 - [Project Status & Future Ideas](#project-status--future-ideas)
 
 ---
@@ -78,6 +81,7 @@ data/raw/expenses.csv ─► src/clean_expenses.py ─► data/processed/
 ```text
 .
 ├── .github/workflows/ci.yml    # Lint, pipeline verify, pytest, JS check, Docker build & smoke test
+├── .gitignore
 ├── .mcp.json                   # MCP server config (Playwright + SQLite -> data/expenses.db)
 ├── .env.example                # Environment variable template (auth tokens, Slack webhook, port)
 ├── .dockerignore
@@ -85,6 +89,7 @@ data/raw/expenses.csv ─► src/clean_expenses.py ─► data/processed/
 ├── docker-compose.yml          # Local container setup with persistent ./data volume
 ├── LICENSE                     # MIT License
 ├── pyproject.toml              # Package metadata, CLI script, pytest & ruff configuration
+├── README.md                   # Complete project documentation
 ├── CLAUDE.md                   # Concise architecture & convention guide for coding agents
 ├── config/
 │   └── rules.json              # Required columns, date format, IQR multiplier, aliases
@@ -160,6 +165,36 @@ docker compose up --build
 ```
 
 Data persists on the host via the `./data:/app/data` volume mount. Visit **http://127.0.0.1:8000** (or `GET /healthz`).
+
+---
+
+## Dashboard Views & URL Filters
+
+- **Executive Summary Banner:** Dynamically explains headline vs. baseline (ex-anomalies) spend for the active period, department, and category filter.
+- **4 KPI Cards:** Current period spend, prior period spend (with transaction counts), flagged anomalies (click to jump to the **Anomalies & Flags** tab), and top spend category.
+- **Monthly Spend Trend (Interactive SVG):** Toggle between **`24 Months`** (evenly spaced ticks ending on the latest month, dashed average line, highlighted current-period band, red anomaly caps) and **`YoY Overlay`** (side-by-side matching months). Hover any bar for full breakdown tooltips.
+- **Top Spend Categories & Spend by Department:** Horizontal bars showing baseline vs. anomalous spend, `%` share, prior-year tick marker, and YoY delta badges. Click any bar to cross-filter the entire dashboard.
+- **Top 10 Vendors:** Ranked by current-period spend with category tag, transaction count, average ticket, total spend, and YoY delta.
+- **3 Deep-Dive Tabs:**
+  - **Anomalies & Flags** — Statistical outliers with category median, multiple, period badge, reason, and (for editors in live mode) inline status/note review controls.
+  - **Data Quality Audit** — Cleaning metrics, dynamic category normalization map, full-width quarantined rows table (with **Fix & Promote** / **Ignore** controls for editors), and recent pipeline run log.
+  - **Transaction Explorer** — Instant search, anomaly-only toggle, sortable columns, pagination, and filtered CSV export.
+- **Print / Save PDF:** Dedicated `@media print` stylesheet for crisp executive handouts.
+
+### Shareable URL Parameters (Live Mode)
+
+Filter and tab state syncs automatically to the URL so you can share pre-filtered links:
+
+| Param | Values | Default |
+| --- | --- | --- |
+| `period` | `ytd` \| `ltm` | `ytd` |
+| `anom` | `include` \| `exclude` | `include` |
+| `trend` | `full` \| `yoy` | `full` |
+| `dept` | Department name (e.g., `Engineering`) | `ALL` |
+| `cat` | Category name (e.g., `Marketing`) | *(none)* |
+| `tab` | `anomalies` \| `quality` \| `explorer` | `anomalies` |
+
+Example: `http://127.0.0.1:8000/?period=ltm&anom=exclude&dept=Engineering&tab=explorer`
 
 ---
 
@@ -267,7 +302,18 @@ With the included sample dataset (`2024-05-01` to `2026-04-30`):
 | **YTD (Jan–Apr '26 vs. '25)** | `$293,809.57` | `$183,061.36` | **`+60.5%`** | **`+10.2%`** (`$201,809.57` vs. `$183,061.36`) |
 | **LTM (May '25–Apr '26 vs. Prior 12M)** | `$915,932.95` | `$634,082.36` | **`+44.5%`** | **`+11.7%`** (`$677,232.95` vs. `$606,082.36`) |
 
-`8` extreme outliers totaling `$266,700.00` are flagged across all categories—including three Q1 2026 charges (`AWS`, `Dell`, `Google Ads` totaling `$92,000.00`) that account for most of the headline YTD spike.
+`8` extreme outliers totaling `$266,700.00` are flagged across all categories—including three Q1 2026 charges (`AWS`, `Dell`, `Google Ads` totaling `$92,000.00`) that account for most of the headline YTD spike:
+
+| Date | Category | Department | Vendor | Amount | Cat. Median | Multiple |
+| --- | --- | --- | --- | ---: | ---: | ---: |
+| `2025-11-04` | Professional Services | Finance | Reed & Co Legal | `$85,000.00` | `$3,429.67` | `24.8×` |
+| `2025-09-12` | Marketing | Sales | LinkedIn Ads | `$45,000.00` | `$557.37` | `80.7×` |
+| `2026-01-08` | IT | Engineering | AWS | `$35,000.00` | `$415.40` | `84.3×` |
+| `2026-03-18` | Marketing | Sales | Google Ads | `$32,000.00` | `$557.37` | `57.4×` |
+| `2024-12-01` | Facilities | Operations | WeWork | `$28,000.00` | `$1,032.93` | `27.1×` |
+| `2026-02-15` | Equipment | Engineering | Dell | `$25,000.00` | `$570.32` | `43.8×` |
+| `2025-07-22` | Travel | Sales | United Airlines | `$12,500.00` | `$372.26` | `33.6×` |
+| `2025-08-30` | Office Supplies | Operations | Amazon Business | `$4,200.00` | `$116.23` | `36.1×` |
 
 ---
 
@@ -360,6 +406,16 @@ curl -X PATCH http://127.0.0.1:8000/api/anomalies/review \
 
 ---
 
+## Security Considerations
+
+- **Constant-time token comparison:** Uses `secrets.compare_digest` in `src/auth.py` to prevent timing attacks.
+- **Session cookies:** Login sets `HttpOnly` and `SameSite=Lax` cookies. In production behind HTTPS/TLS, place behind a reverse proxy terminating TLS and enable `Secure` cookie attributes.
+- **No committed secrets:** `.env` and `data/*.db` are gitignored; rotate any tokens immediately if accidentally exposed.
+- **Parameterized SQL:** All SQLite queries use bound parameters (no string interpolation of user input).
+- **Least-privilege container:** The Docker image runs as non-root `appuser`.
+
+---
+
 ## Alerting
 
 `src/alerts.py` formats a Slack-compatible digest containing the count and total value of **pending** anomalies (reviewed anomalies are automatically excluded), open quarantined rows, and the top 5 flagged charges.
@@ -380,17 +436,17 @@ python -m ruff check src tests
 python -m src.cli verify
 ```
 
-The test suite (`19` tests across `tests/`) covers:
+The test suite (`20` tests across `tests/`, runnable via bare `pytest` or `python -m pytest` thanks to `pythonpath = ["."]` in `pyproject.toml`) covers:
 - Rule loading, header validation, normalization, quarantine, deduplication, and outlier detection.
 - Dynamic YTD/LTM window rollover (including May 2026 and Jan 2027).
 - Full raw-to-SQLite-to-dashboard row and dollar reconciliation.
 - Preservation of human `anomaly_reviews` and `quarantine_queue` decisions across re-runs.
-- FastAPI endpoints, CSV upload merging, quarantine promotion, RBAC `401`/`403`/cookie flows, and Slack alerting.
+- FastAPI endpoints, CSV upload merging, quarantine promotion, RBAC `401`/`403`/cookie flows, dashboard sign-in modal/role gating, and Slack alerting.
 
-**GitHub Actions (`.github/workflows/ci.yml`)** runs on every push and PR to `main`:
+**GitHub Actions (`.github/workflows/ci.yml`)** runs on every push and PR to `main` (using `actions/checkout@v7`, `actions/setup-python@v7`, and `actions/setup-node@v7`):
 1. `ruff check src tests`
 2. `python -m src.cli run`
-3. `pytest -v`
+3. `python -m pytest -v`
 4. `node --check` on embedded JavaScript inside `dashboard/index.html`
 5. `docker build` + live container `/healthz` smoke test
 
@@ -403,6 +459,17 @@ The included `Dockerfile` runs as a non-root user (`appuser`), respects the `POR
 It can be deployed directly to **Railway**, **Render**, **Fly.io**, or **Google Cloud Run** with:
 - Environment variables from `.env.example` (set strong `SPEND_RADAR_VIEWER_TOKEN` and `SPEND_RADAR_EDITOR_TOKEN`).
 - A persistent volume mounted at `/app/data` (or swap SQLite for managed Postgres when scaling to multiple replicas).
+
+---
+
+## Troubleshooting
+
+- **`ModuleNotFoundError: No module named 'src'`:** Run from the repository root (`python -m pytest` or `pytest`, which picks up `pythonpath = ["."]` from `pyproject.toml`).
+- **Missing `data/expenses.db` after cloning:** It is intentionally gitignored. Run `python -m src.cli run` (or `python -m src.cli serve`, which auto-seeds if empty).
+- **`401 Unauthorized` / `403 Forbidden` on API calls:** Check whether `SPEND_RADAR_AUTH_ENABLED=true` or token env vars are set in your shell or `.env`. Read routes require `viewer` or `editor`; write routes require `editor`.
+- **CSV upload fails with encoding or column errors:** Ensure the file is UTF-8 encoded (BOMs are supported) and contains all columns listed in `config/rules.json` (`date,category,amount,department,vendor`).
+- **MCP Playwright fails on macOS/Linux:** `.mcp.json` uses Windows `cmd /c npx` syntax; replace `"command": "cmd", "args": ["/c", "npx", ...]` with `"command": "npx", "args": ["-y", "@playwright/mcp@latest"]`.
+- **Changes not showing in offline `dashboard/index.html`:** Re-run `python -m src.cli build` (or `python -m src.cli run`) to re-embed the latest processed data.
 
 ---
 
