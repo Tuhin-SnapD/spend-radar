@@ -929,9 +929,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     </div>
     <div class="header-meta">
       <span class="live-pill" id="liveBadge" style="display:none;"><span class="live-dot"></span>Live API</span>
+      <span class="meta-pill" id="roleBadge" style="display:none;">Role</span>
       <span class="meta-pill" id="headerWindowPill">Data Window</span>
       <span class="meta-pill" id="headerCleanPill">— Clean Txns</span>
       <button class="btn-upload" id="btnOpenUpload" style="display:none;">+ Upload CSV</button>
+      <button class="btn-print" id="btnSignOut" style="display:none;">Sign Out</button>
       <button class="btn-print" onclick="window.print()">Print / Save PDF</button>
     </div>
   </div>
@@ -1106,7 +1108,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <div class="tab-panel" id="panel-quality">
       <div class="audit-grid" id="auditStatsGrid"></div>
       <div class="row-half" style="gap:18px;margin-top:8px;">
-        <div>
+        <div style="min-width:0;">
           <h3 style="margin:0 0 8px;font-size:13.5px;color:var(--ink);">What Was Cleaned Automatically</h3>
           <div class="table-wrap" style="margin-top:0;">
             <table>
@@ -1116,7 +1118,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               <tbody id="cleaningSummaryTbody"></tbody>
             </table>
           </div>
-          <h3 id="catNormTitle" style="margin:18px 0 8px;font-size:13.5px;color:var(--ink);">Category Normalization Map</h3>
+        </div>
+        <div style="min-width:0;">
+          <h3 id="catNormTitle" style="margin:0 0 8px;font-size:13.5px;color:var(--ink);">Category Normalization Map</h3>
           <div class="table-wrap" style="margin-top:0;">
             <table>
               <thead>
@@ -1126,39 +1130,39 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             </table>
           </div>
         </div>
-        <div>
-          <h3 id="quarTitle" style="margin:0 0 8px;font-size:13.5px;color:var(--ink);">Quarantined Rows Held Out for FP&amp;A Remediation</h3>
-          <p style="margin:0 0 8px;font-size:12px;color:var(--muted);">
-            Excluded from time-series and spend totals rather than fabricated. Original <code>expenses.csv</code> remains untouched.
-          </p>
-          <div class="table-wrap" style="margin-top:0;">
-            <table>
-              <thead>
-                <tr>
-                  <th class="right">Line</th>
-                  <th>Issue</th>
-                  <th>Date</th>
-                  <th>Category</th>
-                  <th>Dept</th>
-                  <th>Vendor</th>
-                  <th class="right">Amount</th>
-                  <th id="quarActionTh" style="display:none;">Status / Action</th>
-                </tr>
-              </thead>
-              <tbody id="quarTbody"></tbody>
-            </table>
-          </div>
-          <div id="runsSection" style="display:none;margin-top:18px;">
-            <h3 style="margin:0 0 8px;font-size:13.5px;color:var(--ink);">Recent Pipeline Runs &amp; Uploads</h3>
-            <div class="table-wrap" style="margin-top:0;">
-              <table>
-                <thead>
-                  <tr><th>Timestamp (UTC)</th><th class="right">Batch</th><th class="right">Clean Total</th><th class="right">Open Q</th><th class="right">Anomalies</th></tr>
-                </thead>
-                <tbody id="runsTbody"></tbody>
-              </table>
-            </div>
-          </div>
+      </div>
+      <div style="margin-top:20px;">
+        <h3 id="quarTitle" style="margin:0 0 6px;font-size:13.5px;color:var(--ink);">Quarantined Rows Held Out for FP&amp;A Remediation</h3>
+        <p style="margin:0 0 8px;font-size:12px;color:var(--muted);">
+          Excluded from time-series and spend totals rather than fabricated. Original <code>expenses.csv</code> remains untouched.
+        </p>
+        <div class="table-wrap" style="margin-top:0;">
+          <table>
+            <thead>
+              <tr>
+                <th class="right">Line</th>
+                <th>Issue</th>
+                <th>Date</th>
+                <th>Category</th>
+                <th>Dept</th>
+                <th>Vendor</th>
+                <th class="right">Amount</th>
+                <th id="quarActionTh" style="display:none;">Status / Action</th>
+              </tr>
+            </thead>
+            <tbody id="quarTbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div id="runsSection" style="display:none;margin-top:20px;">
+        <h3 style="margin:0 0 8px;font-size:13.5px;color:var(--ink);">Recent Pipeline Runs &amp; Uploads</h3>
+        <div class="table-wrap" style="margin-top:0;">
+          <table>
+            <thead>
+              <tr><th>Timestamp (UTC)</th><th class="right">Batch</th><th class="right">Clean Total</th><th class="right">Open Q</th><th class="right">Anomalies</th></tr>
+            </thead>
+            <tbody id="runsTbody"></tbody>
+          </table>
         </div>
       </div>
     </div>
@@ -1267,11 +1271,29 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   </div>
 </div>
 
+<!-- Sign In Modal (shown automatically when server auth is enabled) -->
+<div class="modal-backdrop" id="loginModal">
+  <div class="modal" style="max-width:400px;">
+    <h3>Sign In to Spend Radar</h3>
+    <p class="m-sub">Authentication is enabled on this server. Enter your <strong>viewer</strong> or <strong>editor</strong> access token.</p>
+    <div class="form-field">
+      <label for="loginToken">Access Token</label>
+      <input id="loginToken" type="password" placeholder="Enter access token" autocomplete="current-password" />
+    </div>
+    <div id="loginError" class="note-box" style="display:none;background:#ffe4e6;border-color:#fda4af;color:#be123c;margin-top:12px;"></div>
+    <div class="modal-actions">
+      <button class="btn-upload" id="btnLoginSubmit" style="width:100%;">Sign In</button>
+    </div>
+  </div>
+</div>
+
 <script>
 let RAW_DATA = __ROWS_JSON__;
 let REPORT = __REPORT_JSON__;
 let PIPELINE_RUNS = [];
 let IS_LIVE = false;
+let AUTH_ENABLED = false;
+let USER_ROLE = "editor";
 
 // Row schema: [date, category, amount, department, vendor, is_anomaly, median_multiple, transaction_key?]
 let ROWS = [];
@@ -1504,16 +1526,49 @@ function syncStateToUrl() {
   history.replaceState(null, "", next);
 }
 
+function applyRoleUI() {
+  const isEditor = USER_ROLE === "editor";
+  document.getElementById("liveBadge").style.display = IS_LIVE ? "inline-flex" : "none";
+  document.getElementById("btnOpenUpload").style.display = IS_LIVE && isEditor ? "inline-block" : "none";
+  document.getElementById("anomReviewTh").style.display = IS_LIVE ? "" : "none";
+  document.getElementById("quarActionTh").style.display = IS_LIVE ? "" : "none";
+  document.getElementById("runsSection").style.display = IS_LIVE ? "" : "none";
+
+  const roleBadge = document.getElementById("roleBadge");
+  const signOutBtn = document.getElementById("btnSignOut");
+  if (IS_LIVE && AUTH_ENABLED) {
+    roleBadge.style.display = "inline-flex";
+    roleBadge.textContent = isEditor ? "Editor" : "Viewer (Read-only)";
+    signOutBtn.style.display = "inline-block";
+  } else {
+    roleBadge.style.display = "none";
+    signOutBtn.style.display = "none";
+  }
+}
+
 async function refreshFromApi() {
+  const meRes = await fetch("/api/auth/me");
+  if (!meRes.ok) throw new Error("API unavailable");
+  const me = await meRes.json();
+  AUTH_ENABLED = !!me.auth_enabled;
+  if (AUTH_ENABLED && !me.authenticated) {
+    document.getElementById("loginModal").classList.add("open");
+    document.getElementById("loginToken").focus();
+    return;
+  }
+  USER_ROLE = me.role || "viewer";
+
   const res = await fetch("/api/bootstrap");
+  if (res.status === 401) {
+    AUTH_ENABLED = true;
+    document.getElementById("loginModal").classList.add("open");
+    return;
+  }
   if (!res.ok) throw new Error(`Bootstrap failed (${res.status})`);
   const data = await res.json();
   IS_LIVE = true;
-  document.getElementById("liveBadge").style.display = "inline-flex";
-  document.getElementById("btnOpenUpload").style.display = "inline-block";
-  document.getElementById("anomReviewTh").style.display = "";
-  document.getElementById("quarActionTh").style.display = "";
-  document.getElementById("runsSection").style.display = "";
+  document.getElementById("loginModal").classList.remove("open");
+  applyRoleUI();
   hydrateData(data.rows, data.report, data.pipeline_runs || []);
   renderAuditTab();
   renderAll();
@@ -1674,8 +1729,8 @@ function renderTrendChart(pc) {
         svg += `<rect x="${x}" y="${yT}" width="${bw}" height="${Math.max(2, hA)}" fill="#e11d48" rx="3"/>`;
       }
 
-      // X-axis label every 2 months (plus last)
-      if (i % 2 === 0 || i === data.length - 1) {
+      // X-axis label every 2 months anchored to the latest month (no overlap)
+      if ((data.length - 1 - i) % 2 === 0) {
         svg += `<text x="${x + bw / 2}" y="${M.top + ch + 16}" text-anchor="middle" fill="${isCur ? '#0f172a' : '#64748b'}" font-size="10.2" font-weight="${isCur ? 700 : 500}">${fmtMonth(d.ym)}</text>`;
       }
 
@@ -1991,8 +2046,11 @@ function renderAnomaliesTab(pc) {
 
     const curStatus = a.review_status || "pending";
     const curNotes = a.notes || "";
-    const reviewCell = IS_LIVE
-      ? `<td style="white-space:nowrap;">
+    const statusLabels = { pending: "Pending", approved_onetime: "Approved 1x", budget_leak: "Budget Leak", error: "Error" };
+    const statusClasses = { pending: "badge-neutral", approved_onetime: "badge-down-good", budget_leak: "badge-up-bad", error: "badge-up-warn" };
+    let reviewCell = "";
+    if (IS_LIVE && USER_ROLE === "editor") {
+      reviewCell = `<td style="white-space:nowrap;">
            <div style="display:flex;gap:5px;align-items:center;">
              <select class="inline-select anom-status" data-idx="${idx}">
                <option value="pending" ${curStatus === "pending" ? "selected" : ""}>Pending</option>
@@ -2003,8 +2061,10 @@ function renderAnomaliesTab(pc) {
              <input class="inline-input anom-note" data-idx="${idx}" type="text" placeholder="Note…" value="${esc(curNotes)}" />
              <button class="btn-sm btn-sm-primary anom-save" data-idx="${idx}" data-key="${esc(a.transaction_key || "")}">Save</button>
            </div>
-         </td>`
-      : "";
+         </td>`;
+    } else if (IS_LIVE) {
+      reviewCell = `<td><span class="badge ${statusClasses[curStatus] || "badge-neutral"}">${esc(statusLabels[curStatus] || curStatus)}</span>${curNotes ? ` <span style="font-size:11px;color:var(--muted);" title="${esc(curNotes)}">${esc(curNotes)}</span>` : ""}</td>`;
+    }
 
     return `
       <tr class="row-anomaly">
@@ -2111,20 +2171,20 @@ function renderAuditTab() {
     const qStatus = q.status || "open";
     let actionCell = "";
     if (IS_LIVE) {
-      if (qStatus === "open") {
+      if (qStatus === "open" && USER_ROLE === "editor") {
         actionCell = `<td style="white-space:nowrap;">
           <button class="btn-sm btn-sm-primary quar-fix" data-line="${q.source_line}">Fix &amp; Promote</button>
           <button class="btn-sm btn-sm-danger quar-ignore" data-line="${q.source_line}">Ignore</button>
         </td>`;
       } else {
-        actionCell = `<td><span class="badge ${qStatus === "resolved" ? "badge-down-good" : "badge-neutral"}">${esc(qStatus)}</span></td>`;
+        actionCell = `<td><span class="badge ${qStatus === "resolved" ? "badge-down-good" : qStatus === "open" ? "badge-up-warn" : "badge-neutral"}">${esc(qStatus)}</span></td>`;
       }
     }
     return `
     <tr>
       <td class="right num">${q.source_line}</td>
       <td><span class="badge ${cls}">${esc(lbl)}</span></td>
-      <td class="num">${q.date || "<span style='color:#94a3b8;'>—</span>"}</td>
+      <td class="num" style="white-space:nowrap;">${q.date || "<span style='color:#94a3b8;'>—</span>"}</td>
       <td>${esc(q.category)}</td>
       <td>${esc(q.department)}</td>
       <td>${esc(q.vendor)}</td>
@@ -2445,6 +2505,40 @@ document.getElementById("btnConfirmFix").addEventListener("click", async () => {
   } catch (err) {
     showToast(err.message, "err");
   }
+});
+
+// Sign-in modal & sign-out wiring
+const loginModal = document.getElementById("loginModal");
+const loginTokenInput = document.getElementById("loginToken");
+const loginError = document.getElementById("loginError");
+async function submitLogin() {
+  const token = loginTokenInput.value.trim();
+  if (!token) return;
+  loginError.style.display = "none";
+  try {
+    const res = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+    });
+    const payload = await res.json();
+    if (!res.ok) throw new Error(payload.detail || "Invalid token");
+    loginTokenInput.value = "";
+    loginModal.classList.remove("open");
+    showToast(`Signed in as ${payload.role}`, "ok");
+    await refreshFromApi();
+  } catch (err) {
+    loginError.style.display = "block";
+    loginError.textContent = err.message;
+  }
+}
+document.getElementById("btnLoginSubmit").addEventListener("click", submitLogin);
+loginTokenInput.addEventListener("keydown", e => { if (e.key === "Enter") submitLogin(); });
+document.getElementById("btnSignOut").addEventListener("click", async () => {
+  await fetch("/api/auth/logout", { method: "POST" });
+  IS_LIVE = false;
+  showToast("Signed out", "");
+  await refreshFromApi();
 });
 
 // Init

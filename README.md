@@ -1,8 +1,14 @@
 # Spend Radar
 
+[![CI](https://github.com/Tuhin-SnapD/spend-radar/actions/workflows/ci.yml/badge.svg)](https://github.com/Tuhin-SnapD/spend-radar/actions/workflows/ci.yml)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
 **Spend Radar** is a production-ready finance data cleaning pipeline, SQLite analytics store, FastAPI web application, and interactive executive QBR spend dashboard.
 
 It takes messy multi-year expense CSV exports, standardizes categories and vendors using config-driven rules, quarantines incomplete records without dropping or fabricating data, flags statistical outliers per category, persists human review decisions in SQLite, and delivers an executive dashboard that works both **live via FastAPI** and **offline via a single self-contained HTML file**.
+
+![Spend Radar Executive QBR Dashboard Preview](docs/dashboard-preview.png)
 
 ---
 
@@ -77,6 +83,7 @@ data/raw/expenses.csv ─► src/clean_expenses.py ─► data/processed/
 ├── .dockerignore
 ├── Dockerfile                  # Non-root python:3.12-slim container with /healthz check
 ├── docker-compose.yml          # Local container setup with persistent ./data volume
+├── LICENSE                     # MIT License
 ├── pyproject.toml              # Package metadata, CLI script, pytest & ruff configuration
 ├── CLAUDE.md                   # Concise architecture & convention guide for coding agents
 ├── config/
@@ -92,7 +99,8 @@ data/raw/expenses.csv ─► src/clean_expenses.py ─► data/processed/
 ├── dashboard/
 │   └── index.html              # Self-contained dashboard (offline + auto-upgrades on HTTP)
 ├── docs/
-│   └── brief.md                # Sample stakeholder brief that initiated the dashboard
+│   ├── brief.md                # Sample stakeholder brief that initiated the dashboard
+│   └── dashboard-preview.png   # Verified desktop screenshot of the live dashboard
 ├── src/
 │   ├── cli.py                  # Unified CLI (run, clean, load-db, build, verify, serve)
 │   ├── clean_expenses.py       # Validation, normalization, quarantine, outlier detection
@@ -345,7 +353,8 @@ curl -X PATCH http://127.0.0.1:8000/api/anomalies/review \
 - **Local dev default:** Auth is disabled when neither `SPEND_RADAR_AUTH_ENABLED=true` nor tokens are set, returning `role: "editor"`.
 - **Production:** Setting `SPEND_RADAR_VIEWER_TOKEN` and/or `SPEND_RADAR_EDITOR_TOKEN` automatically enables RBAC:
   - Unauthenticated requests to `/api/*` receive `401 Unauthorized` (`/healthz`, `/`, and `/api/auth/*` remain public).
-  - `viewer` tokens can read all analytics/exports/previews and receive `403 Forbidden` on mutation endpoints.
+  - Opening the dashboard in a browser automatically prompts a clean **Sign In** modal that stores the token in an `HttpOnly`, `SameSite=Lax` cookie via `POST /api/auth/login` and shows the active role badge plus a **Sign Out** button.
+  - `viewer` tokens see a read-only dashboard (mutation controls hidden) and receive `403 Forbidden` on write endpoints.
   - `editor` tokens have full read/write access.
   - Comparisons use `secrets.compare_digest` to prevent timing attacks.
 
@@ -404,7 +413,12 @@ It can be deployed directly to **Railway**, **Render**, **Fly.io**, or **Google 
 - **Phase 3 — Complete:** Optional RBAC auth (`viewer`/`editor`), Slack webhook alerting, Docker packaging, `.env.example`, GitHub Actions CI, and Phase 3 test suite.
 
 Potential next enhancements:
-- Browser sign-in modal UI for cookie auth when `auth_enabled: true`.
 - Postgres/SQLAlchemy backend option for multi-replica production deployments.
-- Scheduled ingestion (e.g., S3/Google Drive/ERP pull) and Playwright E2E tests in CI.
+- Scheduled ingestion (e.g., S3/Google Drive/ERP pull) and automated Playwright E2E tests in CI.
 - Department budget targets to compare actual spend against plan in addition to YoY.
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).

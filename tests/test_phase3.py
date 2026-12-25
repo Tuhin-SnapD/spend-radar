@@ -136,3 +136,13 @@ def test_build_alert_digest_excludes_reviewed_anomalies() -> None:
     assert digest["pending_anomaly_spend"] == 9000.0
     assert "B" in digest["text"]
     assert "A (" not in digest["text"]
+
+
+def test_dashboard_includes_auth_modal_and_role_gating(tmp_path: Path) -> None:
+    client = _build_env(tmp_path, viewer_token="v", editor_token="e")
+    html = client.get("/").text
+    assert 'id="loginModal"' in html
+    assert "/api/auth/login" in html
+    assert "/api/auth/me" in html
+    assert "applyRoleUI" in html
+
