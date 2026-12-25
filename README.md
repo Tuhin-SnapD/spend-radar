@@ -35,6 +35,7 @@ It is built to be run, read and extended end to end. It is not a hardened multi-
 - [Testing, Linting & CI](#testing-linting--ci)
 - [Deployment](#deployment)
 - [Troubleshooting](#troubleshooting)
+- [Contributing](#contributing)
 - [Scope and Limitations](#scope-and-limitations)
 - [Project Status & Future Ideas](#project-status--future-ideas)
 
@@ -94,6 +95,7 @@ data/raw/expenses.csv ─► src/clean_expenses.py ─► data/processed/
 ├── LICENSE                     # MIT License
 ├── pyproject.toml              # Package metadata, CLI script, pytest & ruff configuration
 ├── README.md                   # Complete project documentation
+├── CONTRIBUTING.md             # Dev setup, test commands, and the no-silent-data-loss rule
 ├── config/
 │   └── rules.json              # Required columns, date format, IQR multiplier, aliases
 ├── data/
@@ -465,6 +467,20 @@ It can be deployed directly to **Railway**, **Render**, **Fly.io**, or **Google 
 - **`401 Unauthorized` / `403 Forbidden` on API calls:** Check whether `SPEND_RADAR_AUTH_ENABLED=true` or token env vars are set in your shell or `.env`. Read routes require `viewer` or `editor`; write routes require `editor`.
 - **CSV upload fails with encoding or column errors:** Ensure the file is UTF-8 encoded (BOMs are supported) and contains all columns listed in `config/rules.json` (`date,category,amount,department,vendor`).
 - **Changes not showing in offline `dashboard/index.html`:** Re-run `python -m src.cli build` (or `python -m src.cli run`) to re-embed the latest processed data.
+
+---
+
+## Contributing
+
+Contributions are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers the development setup, the pipeline and test commands, and the one rule a pull request has to respect: **no silent data loss**.
+
+New here? These three are scoped, and each issue already spells out the file, the fix and the test:
+
+- [#8 Per-category outlier thresholds instead of one global IQR multiplier](https://github.com/Tuhin-SnapD/spend-radar/issues/8)
+- [#9 `GET /api/bootstrap` ships the entire ledger to the browser](https://github.com/Tuhin-SnapD/spend-radar/issues/9)
+- [#10 `serve` cannot be pointed at a different database or config](https://github.com/Tuhin-SnapD/spend-radar/issues/10)
+
+Everything open, including the bugs and the larger features, is under [Issues](https://github.com/Tuhin-SnapD/spend-radar/issues).
 
 ---
 
