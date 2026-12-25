@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: pip install --upgrade pip && pip install "fastapi>=0.115" "uvicorn>=0.30" "httpx>=0.27" "pytest>=8.0" "ruff>=0.6"
+
+      - name: Lint with ruff
+        run: ruff check src tests
+
+      - name: Run full pipeline & reconciliation verify
+        run: python -m src.cli run
+
+      - name: Run pytest suite
+        run: pytest -v
+
+      - name: Check dashboard inline JS syntax
+        run: |
+          python - << 'EOF'
+          import os, re, subprocess, tempfile
+          from pathlib import Path
+          html = Path("dashboard/index.html").read_text(encoding="utf-8")
+          js = re.search(r"<script>(.*)</script>", html, re.S).group(1)
+          with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as tf:
+              tf.write(js)
+              p = tf.name
+          try:
+              res = subprocess.run(["node", "--check", p], capture_output=True, text=True)
+              assert res.returncode == 0, res.stderr
+              print("dashboard inline JS syntax OK")
+          finally:
+              os.unlink(p)
+          EOF
+
+  docker-build:
+    runs-on: ubuntu-latest
+    needs: test-and-verify
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build -t northwood-spend-radar:ci .
+
+      - name: Smoke test container /healthz
+        run: |
+          docker run -d --name spend-radar-smoke -p 8000:8000 northwood-spend-radar:ci
+          for i in $(seq 1 15); do
+            if curl -sf http://127.0.0.1:8000/healthz; then
+              echo ""
+              docker logs spend-radar-smoke
+              docker rm -f spend-radar-smoke
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs spend-radar-smoke
+          docker rm -f spend-radar-smoke
+          exit 1

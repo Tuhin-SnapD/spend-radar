@@ -1,51 +1,52 @@
 # Northwood Spend Radar
 
-Finance data cleaning pipeline, SQLite analytics store, **FastAPI live web app**, and executive QBR spend dashboard for **Northwood Logistics** (24-month expense tracking, statistical anomaly detection, CSV upload ingestion, and FP&A review workflows).
+Finance data cleaning pipeline, SQLite analytics store, **FastAPI live web app**, RBAC auth, Slack digest alerting, Docker deployment, CI, and executive QBR spend dashboard for **Northwood Logistics**.
 
 ## Quick Start
 
-### 1. Run the batch pipeline (clean → load SQLite → build dashboard → verify)
 ```bash
-python -m src.cli run
+python -m src.cli run      # clean -> load SQLite -> build dashboard -> verify
+python -m src.cli serve    # launch live app at http://127.0.0.1:8000
 ```
 
-### 2. Launch the live interactive app
+Or run with Docker:
+
 ```bash
-python -m src.cli serve
+cp .env.example .env
+docker compose up --build
 ```
-Open **http://127.0.0.1:8000** for live API mode (URL-synced filters, CSV upload, anomaly reviews, and quarantine remediation).
 
-*(Or open `dashboard/index.html` directly via `file://` for offline read-only mode.)*
+*(You can also open `dashboard/index.html` directly via `file://` for offline read-only mode.)*
 
-### Other Commands
+## Commands
+
 ```bash
-python -m src.cli clean     # Clean raw CSV into data/processed/
-python -m src.cli load-db   # Load processed data into data/expenses.db
-python -m src.cli build     # Build self-contained dashboard/index.html
-python -m src.cli verify    # Reconcile CSVs, SQLite DB, and dashboard DOM IDs
-python -m pytest            # Run unit, pipeline, and API integration tests
+python -m src.cli clean | load-db | build | verify | serve
+python -m pytest
 python -m ruff check src tests
 ```
 
-## API Endpoints
+## API & Auth
 
-| Method | Path | Description |
-| --- | --- | --- |
-| `GET` | `/healthz` | Service health & live DB counts |
-| `GET` | `/` | Interactive dashboard (auto-connects to live API) |
-| `GET` | `/api/bootstrap` | Initial live payload (rows, report, runs) |
-| `GET` | `/api/summary` | Dynamic YTD/LTM KPIs (`period`, `anom_mode`, `department`, `category`) |
-| `GET` | `/api/transactions` | Server-side search, filter, sort, and pagination |
-| `GET` | `/api/export/transactions.csv` | Filtered CSV download from SQLite |
-| `GET` | `/api/anomalies` | All flagged anomalies with review status & notes |
-| `PATCH` | `/api/anomalies/review` | Persist `pending` / `approved_onetime` / `budget_leak` / `error` |
-| `GET` | `/api/quarantine` | Open, resolved, and ignored quarantined records |
-| `PATCH` | `/api/quarantine/{source_line}` | Fix & promote to ledger, or ignore with note |
-| `POST` | `/api/uploads` | Incremental CSV upload (`text/csv` or JSON `{filename, content}`) |
-| `GET` | `/api/runs` | Audit log of pipeline runs & CSV uploads |
+Auth is disabled by default for local dev. In production, copy `.env.example` → `.env` and set `SPEND_RADAR_VIEWER_TOKEN` (read-only) and/or `SPEND_RADAR_EDITOR_TOKEN` (full read/write). Tokens are accepted via `Authorization: Bearer <token>`, `X-API-Key: <token>`, or `POST /api/auth/login` (HttpOnly cookie).
 
-## Roadmap
+| Method | Path | Role | Description |
+| --- | --- | --- | --- |
+| `GET` | `/healthz` | Public | Health check & live DB counts |
+| `GET` | `/` | Public | Interactive dashboard UI |
+| `GET` | `/api/auth/me` | Public | Auth status & active role |
+| `POST` | `/api/auth/login` / `logout` | Public | Cookie sign-in / sign-out |
+| `GET` | `/api/bootstrap`, `/api/summary`, `/api/transactions`, `/api/runs` | Viewer | Live analytics & audit data |
+| `GET` | `/api/export/transactions.csv` | Viewer | Filtered CSV download |
+| `GET` | `/api/anomalies`, `/api/quarantine` | Viewer | Flagged anomalies & quarantined rows |
+| `GET` | `/api/alerts/preview` | Viewer | Preview Slack digest payload |
+| `PATCH` | `/api/anomalies/review` | Editor | Save review status & notes |
+| `PATCH` | `/api/quarantine/{source_line}` | Editor | Fix & promote or ignore row |
+| `POST` | `/api/uploads` | Editor | Incremental CSV upload (+ auto alert digest) |
+| `POST` | `/api/alerts/send` | Editor | Dispatch digest to Slack webhook |
+
+## Roadmap Status
 
 - **Phase 1 (Done):** Config-driven rules, dynamic YTD/LTM windows, SQLite store, unified CLI, `pytest` suite, and `ruff` linting.
-- **Phase 2 (Done):** FastAPI backend, incremental CSV upload, persistent anomaly reviews, quarantine fix & promote workflow, URL-synced shareable links, and API test suite.
-- **Phase 3:** Auth/roles, Slack/email anomaly alerts, Playwright E2E CI, Docker & live deployment.
+- **Phase 2 (Done):** FastAPI backend, incremental CSV upload, persistent anomaly reviews, quarantine fix & promote workflow, URL-synced shareable links, and API tests.
+- **Phase 3 (Done):** Optional RBAC (`viewer` / `editor`), Slack webhook alerting, `Dockerfile` + `docker-compose.yml`, `.env.example`, GitHub Actions CI, and Phase 3 test suite.

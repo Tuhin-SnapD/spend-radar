@@ -11,10 +11,18 @@ import io
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from src.alerts import build_alert_digest, send_alert_webhook
+from src.auth import (
+    COOKIE_NAME,
+    extract_token,
+    load_auth_config,
+    make_auth_dependencies,
+    resolve_role,
+)
 from src.build_dashboard import DEFAULT_OUT_HTML, build_dashboard
 from src.clean_expenses import DEFAULT_PROCESSED_DIR, DEFAULT_RAW_CSV, DEFAULT_RULES_PATH, run_cleaning
 from src.db import (
@@ -54,18 +62,33 @@ class CsvUploadJson(BaseModel):
     content: str = Field(..., min_length=1)
 
 
+class LoginRequest(BaseModel):
+    token: str = Field(..., min_length=1)
+
+
 def create_app(
     db_path: Path = DEFAULT_DB_PATH,
     raw_csv: Path = DEFAULT_RAW_CSV,
     processed_dir: Path = DEFAULT_PROCESSED_DIR,
     rules_path: Path = DEFAULT_RULES_PATH,
     dashboard_path: Path = DEFAULT_OUT_HTML,
+    viewer_token: str | None = None,
+    editor_token: str | None = None,
+    auth_enabled: bool | None = None,
+    webhook_url: str | None = None,
 ) -> FastAPI:
     app = FastAPI(
         title="Northwood Spend Radar API",
-        version="0.2.0",
-        description="Live finance spend analytics, CSV ingestion, anomaly review, and quarantine remediation API.",
+        version="0.3.0",
+        description="Production finance spend analytics, CSV ingestion, RBAC, alerting, anomaly review, and quarantine remediation API.",
     )
+
+    auth_cfg = load_auth_config(
+        viewer_token=viewer_token,
+        editor_token=editor_token,
+        auth_enabled=auth_enabled,
+    )
+    require_viewer, require_editor = make_auth_dependencies(auth_cfg)
 
     # Bootstrap SQLite automatically if missing and raw CSV exists
     ensure_db(db_path)
@@ -85,11 +108,38 @@ def create_app(
             build_dashboard(processed_dir=processed_dir, out_html=dashboard_path)
         return HTMLResponse(content=dashboard_path.read_text(encoding="utf-8"))
 
-    @app.get("/api/bootstrap")
+    @app.get("/api/auth/me")
+    def api_auth_me(request: Request) -> dict[str, Any]:
+        if not auth_cfg.enabled:
+            return {"auth_enabled": False, "authenticated": True, "role": "editor"}
+        role = resolve_role(extract_token(request), auth_cfg)
+        return {"auth_enabled": True, "authenticated": role is not None, "role": role}
+
+    @app.post("/api/auth/login")
+    def api_auth_login(payload: LoginRequest, response: Response) -> dict[str, Any]:
+        if not auth_cfg.enabled:
+            return {"auth_enabled": False, "authenticated": True, "role": "editor"}
+        role = resolve_role(payload.token, auth_cfg)
+        if role is None:
+            raise HTTPException(status_code=401, detail="Invalid access token.")
+        response.set_cookie(
+            key=COOKIE_NAME,
+            value=payload.token,
+            httponly=True,
+            samesite="lax",
+        )
+        return {"auth_enabled": True, "authenticated": True, "role": role}
+
+    @app.post("/api/auth/logout")
+    def api_auth_logout(response: Response) -> dict[str, Any]:
+        response.delete_cookie(key=COOKIE_NAME)
+        return {"authenticated": False}
+
+    @app.get("/api/bootstrap", dependencies=[Depends(require_viewer)])
     def api_bootstrap() -> dict[str, Any]:
         return get_bootstrap_payload(db_path=db_path, processed_dir=processed_dir)
 
-    @app.get("/api/summary")
+    @app.get("/api/summary", dependencies=[Depends(require_viewer)])
     def api_summary(
         period: Literal["ytd", "ltm"] = Query(default="ytd"),
         anom_mode: Literal["include", "exclude"] = Query(default="include"),
@@ -104,7 +154,7 @@ def create_app(
             db_path=db_path,
         )
 
-    @app.get("/api/transactions")
+    @app.get("/api/transactions", dependencies=[Depends(require_viewer)])
     def api_transactions(
         q: str = Query(default=""),
         department: str | None = Query(default=None),
@@ -127,7 +177,7 @@ def create_app(
             db_path=db_path,
         )
 
-    @app.get("/api/export/transactions.csv")
+    @app.get("/api/export/transactions.csv", dependencies=[Depends(require_viewer)])
     def api_export_transactions(
         q: str = Query(default=""),
         department: str | None = Query(default=None),
@@ -169,12 +219,12 @@ def create_app(
             headers={"Content-Disposition": 'attachment; filename="northwood_expenses_filtered.csv"'},
         )
 
-    @app.get("/api/anomalies")
+    @app.get("/api/anomalies", dependencies=[Depends(require_viewer)])
     def api_anomalies() -> dict[str, Any]:
         items = list_anomalies(db_path=db_path)
         return {"count": len(items), "items": items}
 
-    @app.patch("/api/anomalies/review")
+    @app.patch("/api/anomalies/review", dependencies=[Depends(require_editor)])
     def api_update_anomaly_review(payload: AnomalyReviewUpdate) -> dict[str, Any]:
         try:
             return update_anomaly_review(
@@ -188,7 +238,7 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    @app.get("/api/quarantine")
+    @app.get("/api/quarantine", dependencies=[Depends(require_viewer)])
     def api_quarantine() -> dict[str, Any]:
         items = list_quarantine(db_path=db_path)
         return {
@@ -197,7 +247,7 @@ def create_app(
             "items": items,
         }
 
-    @app.patch("/api/quarantine/{source_line}")
+    @app.patch("/api/quarantine/{source_line}", dependencies=[Depends(require_editor)])
     def api_resolve_quarantine(source_line: int, payload: QuarantineResolution) -> dict[str, Any]:
         try:
             return resolve_quarantine_row(
@@ -217,7 +267,7 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    @app.post("/api/uploads")
+    @app.post("/api/uploads", dependencies=[Depends(require_editor)])
     async def api_upload_csv(request: Request) -> dict[str, Any]:
         content_type = (request.headers.get("content-type") or "").lower()
         if "application/json" in content_type:
@@ -238,9 +288,31 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-        return {"filename": filename, **summary}
+        result: dict[str, Any] = {"filename": filename, **summary}
+        if summary["new_anomalies"] > 0 or summary["newly_quarantined"] > 0:
+            open_q = sum(1 for q in list_quarantine(db_path=db_path) if q["status"] == "open")
+            digest = build_alert_digest(
+                anomalies=list_anomalies(db_path=db_path),
+                open_quarantine_count=open_q,
+                context_label=f"Upload Alert ({filename})",
+            )
+            result["alert_digest"] = digest
+            if webhook_url:
+                result["alert_delivery"] = send_alert_webhook(digest, webhook_url=webhook_url)
+        return result
 
-    @app.get("/api/runs")
+    @app.get("/api/alerts/preview", dependencies=[Depends(require_viewer)])
+    def api_alerts_preview() -> dict[str, Any]:
+        open_q = sum(1 for q in list_quarantine(db_path=db_path) if q["status"] == "open")
+        return build_alert_digest(anomalies=list_anomalies(db_path=db_path), open_quarantine_count=open_q)
+
+    @app.post("/api/alerts/send", dependencies=[Depends(require_editor)])
+    def api_alerts_send() -> dict[str, Any]:
+        open_q = sum(1 for q in list_quarantine(db_path=db_path) if q["status"] == "open")
+        digest = build_alert_digest(anomalies=list_anomalies(db_path=db_path), open_quarantine_count=open_q)
+        return send_alert_webhook(digest, webhook_url=webhook_url)
+
+    @app.get("/api/runs", dependencies=[Depends(require_viewer)])
     def api_runs(limit: int = Query(default=20, ge=1, le=200)) -> dict[str, Any]:
         return {"items": get_pipeline_runs(limit=limit, db_path=db_path)}
 
