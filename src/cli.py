@@ -1,0 +1,166 @@
+"""Unified CLI entry point for Northwood Spend Radar.
+
+Usage:
+    python -m src.cli run       # clean -> load-db -> build -> verify
+    python -m src.cli clean     # clean raw CSV into data/processed/
+    python -m src.cli load-db   # load processed data into data/expenses.db
+    python -m src.cli build     # build self-contained dashboard/index.html
+    python -m src.cli verify    # verify reconciliation, SQLite DB & dashboard HTML
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import re
+import sqlite3
+from pathlib import Path
+
+from src.build_dashboard import DEFAULT_OUT_HTML, build_dashboard
+from src.clean_expenses import (
+    DEFAULT_PROCESSED_DIR,
+    DEFAULT_RAW_CSV,
+    DEFAULT_RULES_PATH,
+    run_cleaning,
+)
+from src.load_db import DEFAULT_DB_PATH, load_to_sqlite
+
+
+def verify_pipeline(
+    raw_csv: Path = DEFAULT_RAW_CSV,
+    processed_dir: Path = DEFAULT_PROCESSED_DIR,
+    db_path: Path = DEFAULT_DB_PATH,
+    dashboard_path: Path = DEFAULT_OUT_HTML,
+) -> dict[str, object]:
+    """Run integrity checks across raw CSV, processed outputs, SQLite DB, and dashboard HTML."""
+    with raw_csv.open("r", encoding="utf-8-sig", newline="") as f:
+        raw_rows = list(csv.DictReader(f))
+    with (processed_dir / "expenses_cleaned.csv").open("r", encoding="utf-8", newline="") as f:
+        clean_rows = list(csv.DictReader(f))
+    with (processed_dir / "expenses_quarantined.csv").open("r", encoding="utf-8", newline="") as f:
+        quar_rows = list(csv.DictReader(f))
+    with (processed_dir / "cleaning_report.json").open("r", encoding="utf-8") as f:
+        report = json.load(f)
+
+    # Row reconciliation
+    if len(raw_rows) != len(clean_rows) + len(quar_rows):
+        raise AssertionError(
+            f"Row mismatch: raw={len(raw_rows)} != clean={len(clean_rows)} + quarantined={len(quar_rows)}"
+        )
+
+    # Dollar reconciliation (for all rows with valid numeric amounts)
+    raw_sum = 0.0
+    for r in raw_rows:
+        s = (r.get("amount") or "").strip()
+        if s:
+            try:
+                raw_sum += float(s)
+            except ValueError:
+                pass
+    clean_sum = sum(float(r["amount"]) for r in clean_rows)
+    quar_sum = sum(float(r["amount"]) for r in quar_rows if r["amount"])
+    if round(clean_sum + quar_sum, 2) != round(raw_sum, 2):
+        raise AssertionError(
+            f"Dollar mismatch: clean ({clean_sum:.2f}) + quarantined ({quar_sum:.2f}) != raw ({raw_sum:.2f})"
+        )
+
+    # SQLite verification
+    conn = sqlite3.connect(db_path)
+    try:
+        db_tx_count = conn.execute("SELECT COUNT(*) FROM transactions").fetchone()[0]
+        db_sum = conn.execute("SELECT ROUND(SUM(amount), 2) FROM transactions").fetchone()[0] or 0.0
+        db_anom_count = conn.execute("SELECT COUNT(*) FROM v_open_anomalies").fetchone()[0]
+        db_quar_count = conn.execute("SELECT COUNT(*) FROM quarantine_queue").fetchone()[0]
+    finally:
+        conn.close()
+
+    if db_tx_count != len(clean_rows):
+        raise AssertionError(f"SQLite tx count mismatch: db={db_tx_count} != csv={len(clean_rows)}")
+    if round(db_sum, 2) != round(clean_sum, 2):
+        raise AssertionError(f"SQLite sum mismatch: db={db_sum:.2f} != csv={clean_sum:.2f}")
+    if db_quar_count != len(quar_rows):
+        raise AssertionError(f"SQLite quarantine mismatch: db={db_quar_count} != csv={len(quar_rows)}")
+
+    # Dashboard HTML verification
+    html = dashboard_path.read_text(encoding="utf-8")
+    if "__ROWS_JSON__" in html or "__REPORT_JSON__" in html:
+        raise AssertionError("Dashboard HTML still contains unreplaced template placeholders.")
+    html_ids = set(re.findall(r'id="([^"]+)"', html))
+    js_match = re.search(r"<script>(.*)</script>", html, re.S)
+    if not js_match:
+        raise AssertionError("Dashboard HTML is missing inline <script> block.")
+    used_ids = set(re.findall(r'getElementById\("([^"]+)"\)', js_match.group(1)))
+    missing_ids = used_ids - html_ids
+    if missing_ids:
+        raise AssertionError(f"Dashboard JS references missing DOM IDs: {sorted(missing_ids)}")
+
+    return {
+        "raw_rows": len(raw_rows),
+        "clean_rows": len(clean_rows),
+        "quarantined_rows": len(quar_rows),
+        "clean_spend": round(clean_sum, 2),
+        "db_anomalies": db_anom_count,
+        "report_anomalies": report["anomaly_count"],
+        "dom_ids_verified": len(used_ids),
+    }
+
+
+def _add_common_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--raw", type=Path, default=DEFAULT_RAW_CSV, help="Path to raw expenses CSV")
+    parser.add_argument("--rules", type=Path, default=DEFAULT_RULES_PATH, help="Path to rules JSON")
+    parser.add_argument("--processed", type=Path, default=DEFAULT_PROCESSED_DIR, help="Processed output dir")
+    parser.add_argument("--db", type=Path, default=DEFAULT_DB_PATH, help="SQLite DB path")
+    parser.add_argument("--out", type=Path, default=DEFAULT_OUT_HTML, help="Output dashboard HTML path")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="spend-radar", description="Northwood Spend Radar pipeline CLI")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    for cmd_name, help_text in [
+        ("run", "Run full pipeline: clean -> load-db -> build -> verify"),
+        ("clean", "Clean raw CSV and write processed outputs"),
+        ("load-db", "Load processed data into SQLite database"),
+        ("build", "Generate self-contained HTML dashboard"),
+        ("verify", "Run reconciliation, SQLite, and dashboard checks"),
+    ]:
+        p = sub.add_parser(cmd_name, help=help_text)
+        _add_common_args(p)
+
+    args = parser.parse_args(argv)
+
+    if args.command in ("clean", "run"):
+        report = run_cleaning(raw_csv=args.raw, processed_dir=args.processed, rules_path=args.rules)
+        pw = report.get("period_windows", {})
+        print(
+            f"[clean] {report['raw_row_count']} raw -> {report['clean_row_count']} clean + "
+            f"{report['quarantined_row_count']} quarantined | {report['anomaly_count']} anomalies | "
+            f"YTD window: {pw.get('ytd_current_months', ['?'])[0]}..{pw.get('ytd_current_months', ['?'])[-1]}"
+        )
+
+    if args.command in ("load-db", "run"):
+        res = load_to_sqlite(processed_dir=args.processed, db_path=args.db)
+        print(f"[load-db] {res['db_path']} -> {res['counts']}")
+
+    if args.command in ("build", "run"):
+        out = build_dashboard(processed_dir=args.processed, out_html=args.out)
+        print(f"[build] {out['out_html']} ({out['bytes']:,} bytes, {out['rows']:,} rows)")
+
+    if args.command in ("verify", "run"):
+        v = verify_pipeline(
+            raw_csv=args.raw,
+            processed_dir=args.processed,
+            db_path=args.db,
+            dashboard_path=args.out,
+        )
+        print(
+            f"[verify] OK | {v['clean_rows']}/{v['raw_rows']} clean (+{v['quarantined_rows']} quarantined) | "
+            f"${v['clean_spend']:,.2f} | {v['db_anomalies']} anomalies | {v['dom_ids_verified']} DOM IDs"
+        )
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -5,23 +5,130 @@
   "missing_date_rows": 5,
   "missing_date_spend": 3146.91,
   "missing_amount_rows": 5,
+  "invalid_date_rows": 0,
+  "invalid_amount_rows": 0,
+  "non_positive_amount_rows": 0,
+  "missing_dimension_rows": 0,
   "duplicate_rows_removed": 0,
   "raw_unique_categories": 52,
   "clean_unique_categories": 7,
   "category_rows_normalized": 307,
   "category_whitespace_trimmed": 110,
+  "category_variants_map": {
+    "Equipment": [
+      "EQUIP",
+      "EQUIPMENT",
+      "Equipment",
+      "equipment"
+    ],
+    "Facilities": [
+      "FACILITIES",
+      "Facilities",
+      "facilities"
+    ],
+    "IT": [
+      "I.T.",
+      "IT",
+      "Information Technology",
+      "it"
+    ],
+    "Marketing": [
+      "MARKETING",
+      "MKTG",
+      "Marketing",
+      "marketing"
+    ],
+    "Office Supplies": [
+      "OFFICE SUPPLIES",
+      "Office Supplies",
+      "Office supplies",
+      "office supplies"
+    ],
+    "Professional Services": [
+      "Prof Svcs",
+      "Professional Services",
+      "professional services"
+    ],
+    "Travel": [
+      "TRAVEL",
+      "Travel",
+      "travel"
+    ]
+  },
   "raw_unique_vendors": 83,
   "clean_unique_vendors": 36,
   "vendor_whitespace_trimmed": 88,
   "raw_unique_departments": 5,
   "clean_unique_departments": 5,
   "department_whitespace_trimmed": 0,
+  "outlier_iqr_multiplier": 3.0,
   "date_min": "2024-05-01",
   "date_max": "2026-04-30",
+  "period_windows": {
+    "latest_year_month": "2026-04",
+    "latest_year": 2026,
+    "latest_month": 4,
+    "ytd_current_months": [
+      "2026-01",
+      "2026-02",
+      "2026-03",
+      "2026-04"
+    ],
+    "ytd_prior_months": [
+      "2025-01",
+      "2025-02",
+      "2025-03",
+      "2025-04"
+    ],
+    "ltm_current_months": [
+      "2025-05",
+      "2025-06",
+      "2025-07",
+      "2025-08",
+      "2025-09",
+      "2025-10",
+      "2025-11",
+      "2025-12",
+      "2026-01",
+      "2026-02",
+      "2026-03",
+      "2026-04"
+    ],
+    "ltm_prior_months": [
+      "2024-05",
+      "2024-06",
+      "2024-07",
+      "2024-08",
+      "2024-09",
+      "2024-10",
+      "2024-11",
+      "2024-12",
+      "2025-01",
+      "2025-02",
+      "2025-03",
+      "2025-04"
+    ]
+  },
   "total_clean_spend": 1550015.31,
   "anomaly_count": 8,
   "anomaly_total_spend": 266700.0,
   "category_stats": {
+    "Equipment": {
+      "count": 200,
+      "median": 570.32,
+      "q1": 382.6,
+      "q3": 868.42,
+      "iqr": 485.82,
+      "extreme_fence": 2325.89
+    },
+    "Facilities": {
+      "count": 196,
+      "median": 1032.93,
+      "q1": 745.5,
+      "q3": 1524.45,
+      "iqr": 778.96,
+      "extreme_fence": 3861.32
+    },
     "IT": {
       "count": 566,
       "median": 415.4,
@@ -38,6 +145,14 @@
       "iqr": 466.04,
       "extreme_fence": 2220.71
     },
+    "Office Supplies": {
+      "count": 256,
+      "median": 116.23,
+      "q1": 75.89,
+      "q3": 166.97,
+      "iqr": 91.08,
+      "extreme_fence": 440.21
+    },
     "Professional Services": {
       "count": 67,
       "median": 3429.67,
@@ -53,30 +168,6 @@
       "q3": 555.04,
       "iqr": 319.61,
       "extreme_fence": 1513.87
-    },
-    "Equipment": {
-      "count": 200,
-      "median": 570.32,
-      "q1": 382.6,
-      "q3": 868.42,
-      "iqr": 485.82,
-      "extreme_fence": 2325.89
-    },
-    "Office Supplies": {
-      "count": 256,
-      "median": 116.23,
-      "q1": 75.89,
-      "q3": 166.97,
-      "iqr": 91.08,
-      "extreme_fence": 440.21
-    },
-    "Facilities": {
-      "count": 196,
-      "median": 1032.93,
-      "q1": 745.5,
-      "q3": 1524.45,
-      "iqr": 778.96,
-      "extreme_fence": 3861.32
     }
   },
   "quarantined_rows": [

@@ -11,19 +11,17 @@ import json
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-PROCESSED_DIR = ROOT_DIR / "data" / "processed"
-CLEAN_CSV = PROCESSED_DIR / "expenses_cleaned.csv"
-REPORT_JSON = PROCESSED_DIR / "cleaning_report.json"
-OUT_HTML = ROOT_DIR / "dashboard" / "index.html"
+DEFAULT_PROCESSED_DIR = ROOT_DIR / "data" / "processed"
+DEFAULT_OUT_HTML = ROOT_DIR / "dashboard" / "index.html"
 
 
-def compact_rows() -> list[list]:
+def compact_rows(clean_csv: Path) -> list[list]:
     """Encode rows compactly as arrays for fast inline embedding.
 
     Tuple schema: [date, category, amount, department, vendor, is_anomaly, median_multiple]
     """
     rows: list[list] = []
-    with CLEAN_CSV.open("r", encoding="utf-8", newline="") as f:
+    with clean_csv.open("r", encoding="utf-8", newline="") as f:
         for r in csv.DictReader(f):
             rows.append(
                 [
@@ -802,8 +800,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       </div>
     </div>
     <div class="header-meta">
-      <span class="meta-pill">Data Window: May 2024 – Apr 2026</span>
-      <span class="meta-pill" id="headerCleanPill">2,098 Clean Txns</span>
+      <span class="meta-pill" id="headerWindowPill">Data Window</span>
+      <span class="meta-pill" id="headerCleanPill">— Clean Txns</span>
       <button class="btn-print" onclick="window.print()">Print / Save PDF</button>
     </div>
   </div>
@@ -813,8 +811,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   <div class="controls">
     <div class="control-group">
       <div class="seg" role="group" aria-label="Comparison Period">
-        <button id="btnPeriodYTD" class="active" data-period="ytd">YTD (Jan–Apr '26 vs '25)</button>
-        <button id="btnPeriodLTM" data-period="ltm">Last 12M (May '25–Apr '26)</button>
+        <button id="btnPeriodYTD" class="active" data-period="ytd">YTD</button>
+        <button id="btnPeriodLTM" data-period="ltm">Last 12M</button>
       </div>
       <div class="seg" role="group" aria-label="Anomaly Mode">
         <button id="btnAnomInc" class="active" data-anom="include">Include Anomalies</button>
@@ -987,7 +985,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               <tbody id="cleaningSummaryTbody"></tbody>
             </table>
           </div>
-          <h3 style="margin:18px 0 8px;font-size:13.5px;color:var(--ink);">Category Normalization Map (52 raw &rarr; 7 clean)</h3>
+          <h3 id="catNormTitle" style="margin:18px 0 8px;font-size:13.5px;color:var(--ink);">Category Normalization Map</h3>
           <div class="table-wrap" style="margin-top:0;">
             <table>
               <thead>
@@ -998,7 +996,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           </div>
         </div>
         <div>
-          <h3 style="margin:0 0 8px;font-size:13.5px;color:var(--ink);">Quarantined Rows Held Out for FP&amp;A Remediation (10)</h3>
+          <h3 id="quarTitle" style="margin:0 0 8px;font-size:13.5px;color:var(--ink);">Quarantined Rows Held Out for FP&amp;A Remediation</h3>
           <p style="margin:0 0 8px;font-size:12px;color:var(--muted);">
             Excluded from time-series and spend totals rather than fabricated. Original <code>expenses.csv</code> remains untouched.
           </p>
@@ -1063,8 +1061,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 </main>
 
 <footer class="footer">
-  <span>Northwood Logistics · FP&amp;A QBR Prep · Raw source <code>expenses.csv</code> preserved untouched</span>
-  <span>YTD = Jan–Apr 2026 vs. Jan–Apr 2025 (per May 1 brief &amp; Apr 30 data cutoff) · LTM = May 2025–Apr 2026 vs. May 2024–Apr 2025</span>
+  <span>Northwood Spend Radar · FP&amp;A QBR Prep · Raw source <code>data/raw/expenses.csv</code> preserved untouched</span>
+  <span id="footerWindowText">Period windows derived dynamically from latest dataset date</span>
 </footer>
 
 <div id="tooltip"></div>
@@ -1120,24 +1118,78 @@ const fmtMonth = ym => {
 const fmtPct = p => (p > 0 ? "+" : "") + p.toFixed(1) + "%";
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 
+function formatRangeShort(months) {
+  if (!months || !months.length) return "—";
+  const first = months[0], last = months[months.length - 1];
+  const [y1, m1] = first.split("-");
+  const [y2, m2] = last.split("-");
+  const mn1 = MONTH_NAMES[parseInt(m1, 10) - 1];
+  const mn2 = MONTH_NAMES[parseInt(m2, 10) - 1];
+  if (y1 === y2) return mn1 === mn2 ? `${mn1} '${y1.slice(2)}` : `${mn1}–${mn2} '${y1.slice(2)}`;
+  return `${mn1} '${y1.slice(2)}–${mn2} '${y2.slice(2)}`;
+}
+
+function formatRangeLong(months) {
+  if (!months || !months.length) return "—";
+  const first = months[0], last = months[months.length - 1];
+  const [y1, m1] = first.split("-");
+  const [y2, m2] = last.split("-");
+  const mn1 = MONTH_NAMES[parseInt(m1, 10) - 1];
+  const mn2 = MONTH_NAMES[parseInt(m2, 10) - 1];
+  if (y1 === y2) return mn1 === mn2 ? `${mn1} ${y1}` : `${mn1}–${mn2} ${y1}`;
+  return `${mn1} ${y1}–${mn2} ${y2}`;
+}
+
+function getWindows() {
+  if (REPORT.period_windows && REPORT.period_windows.ytd_current_months) {
+    return REPORT.period_windows;
+  }
+  const latestYm = ALL_MONTHS[ALL_MONTHS.length - 1] || "2026-01";
+  const [ly, lm] = latestYm.split("-").map(Number);
+  const shift = (y, m, d) => {
+    const t = y * 12 + (m - 1) + d;
+    return `${String(Math.floor(t / 12)).padStart(4, "0")}-${String((t % 12) + 1).padStart(2, "0")}`;
+  };
+  return {
+    latest_year_month: latestYm,
+    latest_year: ly,
+    latest_month: lm,
+    ytd_current_months: Array.from({ length: lm }, (_, i) => `${ly}-${String(i + 1).padStart(2, "0")}`),
+    ytd_prior_months: Array.from({ length: lm }, (_, i) => `${ly - 1}-${String(i + 1).padStart(2, "0")}`),
+    ltm_current_months: Array.from({ length: 12 }, (_, i) => shift(ly, lm, i - 11)),
+    ltm_prior_months: Array.from({ length: 12 }, (_, i) => shift(ly, lm, i - 23)),
+  };
+}
+
+const WINDOWS = getWindows();
+
 function periodConfig() {
   if (state.period === "ytd") {
+    const curMonths = WINDOWS.ytd_current_months;
+    const priMonths = WINDOWS.ytd_prior_months;
+    const ly = String(WINDOWS.latest_year);
+    const py = String(WINDOWS.latest_year - 1);
+    const mStart = MONTH_NAMES[0];
+    const mEnd = MONTH_NAMES[WINDOWS.latest_month - 1];
+    const mRange = mStart === mEnd ? mStart : `${mStart}–${mEnd}`;
     return {
-      curLabel: "YTD 2026 (Jan–Apr)",
-      priLabel: "YTD 2025 (Jan–Apr)",
-      curShort: "YTD '26",
-      priShort: "YTD '25",
-      curMonths: ["2026-01", "2026-02", "2026-03", "2026-04"],
-      priMonths: ["2025-01", "2025-02", "2025-03", "2025-04"],
+      curLabel: `YTD ${ly} (${mRange})`,
+      priLabel: `YTD ${py} (${mRange})`,
+      curShort: `YTD '${ly.slice(2)}`,
+      priShort: `YTD '${py.slice(2)}`,
+      curMonths,
+      priMonths,
     };
   }
+  const curMonths = WINDOWS.ltm_current_months;
+  const priMonths = WINDOWS.ltm_prior_months;
   return {
-    curLabel: "LTM (May '25–Apr '26)",
-    priLabel: "Prior 12M (May '24–Apr '25)",
+    curLabel: `LTM (${formatRangeShort(curMonths)})`,
+    priLabel: `Prior 12M (${formatRangeShort(priMonths)})`,
     curShort: "LTM",
     priShort: "Prior 12M",
-    curMonths: ALL_MONTHS.slice(12, 24),
-    priMonths: ALL_MONTHS.slice(0, 12),
+    curMonths,
+    priMonths,
   };
 }
 
@@ -1690,8 +1742,18 @@ function renderAnomaliesTab(pc) {
 
 // Render Data Quality Audit Tab (static once)
 function renderAuditTab() {
-  document.getElementById("tabQuarCount").textContent = `${REPORT.quarantined_row_count} quarantined`;
+  document.getElementById("headerWindowPill").textContent = `Data Window: ${formatRangeLong(ALL_MONTHS)}`;
   document.getElementById("headerCleanPill").textContent = `${REPORT.clean_row_count.toLocaleString()} Clean Txns`;
+  document.getElementById("btnPeriodYTD").textContent = `YTD (${formatRangeShort(WINDOWS.ytd_current_months)} vs '${String(WINDOWS.latest_year - 1).slice(2)})`;
+  document.getElementById("btnPeriodLTM").textContent = `Last 12M (${formatRangeShort(WINDOWS.ltm_current_months)})`;
+  document.getElementById("footerWindowText").textContent =
+    `YTD = ${formatRangeLong(WINDOWS.ytd_current_months)} vs. ${formatRangeLong(WINDOWS.ytd_prior_months)} · ` +
+    `LTM = ${formatRangeLong(WINDOWS.ltm_current_months)} vs. ${formatRangeLong(WINDOWS.ltm_prior_months)}`;
+  document.getElementById("catNormTitle").textContent =
+    `Category Normalization Map (${REPORT.raw_unique_categories} raw → ${REPORT.clean_unique_categories} clean)`;
+  document.getElementById("quarTitle").textContent =
+    `Quarantined Rows Held Out for FP&A Remediation (${REPORT.quarantined_row_count})`;
+  document.getElementById("tabQuarCount").textContent = `${REPORT.quarantined_row_count} quarantined`;
 
   document.getElementById("auditStatsGrid").innerHTML = `
     <div class="audit-stat"><div class="lbl">Raw Rows</div><div class="val num">${REPORT.raw_row_count.toLocaleString()}</div><div class="desc">expenses.csv (untouched)</div></div>
@@ -1701,47 +1763,55 @@ function renderAuditTab() {
     <div class="audit-stat"><div class="lbl">Vendors</div><div class="val num">${REPORT.raw_unique_vendors} &rarr; ${REPORT.clean_unique_vendors}</div><div class="desc">${REPORT.vendor_whitespace_trimmed} trimmed</div></div>
   `;
 
+  const otherBadCount = (REPORT.invalid_date_rows || 0) + (REPORT.invalid_amount_rows || 0) + (REPORT.non_positive_amount_rows || 0) + (REPORT.missing_dimension_rows || 0);
   document.getElementById("cleaningSummaryTbody").innerHTML = `
     <tr><td>Collapsed category casing, spaces &amp; abbreviations</td><td class="right num"><strong>${REPORT.category_rows_normalized}</strong> rows</td></tr>
     <tr><td>Trimmed leading/trailing whitespace on category</td><td class="right num">${REPORT.category_whitespace_trimmed} rows</td></tr>
     <tr><td>Trimmed leading/trailing whitespace on vendor</td><td class="right num">${REPORT.vendor_whitespace_trimmed} rows</td></tr>
     <tr><td>Quarantined rows missing transaction date (${fmtMoneyExact(REPORT.missing_date_spend)})</td><td class="right num">${REPORT.missing_date_rows} rows</td></tr>
     <tr><td>Quarantined rows missing amount</td><td class="right num">${REPORT.missing_amount_rows} rows</td></tr>
-    <tr><td>Checked exact &amp; normalized duplicates</td><td class="right num">${REPORT.duplicate_rows_removed} found</td></tr>
-    <tr><td>Checked negative / zero / malformed amounts</td><td class="right num">0 found</td></tr>
+    <tr><td>Removed exact / normalized duplicates</td><td class="right num">${REPORT.duplicate_rows_removed} found</td></tr>
+    <tr><td>Quarantined invalid dates, non-positive amounts, or missing fields</td><td class="right num">${otherBadCount} found</td></tr>
   `;
 
-  const variants = {
-    "IT": "IT, it, I.T., Information Technology + whitespace",
-    "Marketing": "Marketing, marketing, MARKETING, MKTG + whitespace",
-    "Equipment": "Equipment, equipment, EQUIPMENT, EQUIP + whitespace",
-    "Professional Services": "Professional Services, professional services, Prof Svcs + whitespace",
-    "Office Supplies": "Office Supplies, Office supplies, office supplies, OFFICE SUPPLIES + whitespace",
-    "Facilities": "Facilities, facilities, FACILITIES + whitespace",
-    "Travel": "Travel, travel, TRAVEL + whitespace",
-  };
+  const variantsMap = REPORT.category_variants_map || {};
   document.getElementById("catStatsTbody").innerHTML = Object.entries(REPORT.category_stats)
     .sort((a, b) => b[1].median - a[1].median)
-    .map(([cat, st]) => `
+    .map(([cat, st]) => {
+      const vars = (variantsMap[cat] || []).join(", ");
+      return `
       <tr>
         <td style="font-weight:600;color:var(--ink);">${esc(cat)}</td>
-        <td style="font-size:11.5px;color:var(--muted);">${esc(variants[cat] || "")}</td>
+        <td style="font-size:11.5px;color:var(--muted);">${esc(vars)}</td>
         <td class="right num">${fmtMoneyExact(st.median)}</td>
         <td class="right num">${fmtMoneyExact(st.extreme_fence)}</td>
       </tr>
-    `).join("");
+    `;
+    }).join("");
 
-  document.getElementById("quarTbody").innerHTML = REPORT.quarantined_rows.map(q => `
+  const issueLabels = {
+    missing_date: ["No Date", "badge-up-warn"],
+    missing_amount: ["No Amount", "badge-up-bad"],
+    invalid_date: ["Bad Date", "badge-up-bad"],
+    invalid_amount: ["Bad Amount", "badge-up-bad"],
+    non_positive_amount: ["<= 0 Amount", "badge-up-bad"],
+    exact_duplicate: ["Duplicate", "badge-neutral"],
+    missing_dimension: ["Missing Field", "badge-up-warn"],
+  };
+  document.getElementById("quarTbody").innerHTML = REPORT.quarantined_rows.map(q => {
+    const [lbl, cls] = issueLabels[q.issue_type] || [q.issue_type, "badge-neutral"];
+    return `
     <tr>
       <td class="right num">${q.source_line}</td>
-      <td><span class="badge ${q.issue_type === "missing_date" ? "badge-up-warn" : "badge-up-bad"}">${q.issue_type === "missing_date" ? "No Date" : "No Amount"}</span></td>
+      <td><span class="badge ${cls}">${esc(lbl)}</span></td>
       <td class="num">${q.date || "<span style='color:#94a3b8;'>—</span>"}</td>
       <td>${esc(q.category)}</td>
       <td>${esc(q.department)}</td>
       <td>${esc(q.vendor)}</td>
       <td class="right num">${q.amount ? fmtMoneyExact(parseFloat(q.amount)) : "<span style='color:#94a3b8;'>—</span>"}</td>
     </tr>
-  `).join("");
+  `;
+  }).join("");
 }
 
 // Transaction Explorer
@@ -1930,15 +2000,22 @@ renderAll();
 """
 
 
-def main() -> None:
-    if not CLEAN_CSV.exists() or not REPORT_JSON.exists():
-        raise FileNotFoundError(
-            "Run python src/clean_expenses.py first to generate data/processed/expenses_cleaned.csv and cleaning_report.json"
-        )
-    OUT_HTML.parent.mkdir(parents=True, exist_ok=True)
+def build_dashboard(
+    processed_dir: Path = DEFAULT_PROCESSED_DIR,
+    out_html: Path = DEFAULT_OUT_HTML,
+) -> dict[str, object]:
+    """Generate the self-contained dashboard HTML from processed pipeline artifacts."""
+    clean_csv = processed_dir / "expenses_cleaned.csv"
+    report_json = processed_dir / "cleaning_report.json"
 
-    rows = compact_rows()
-    with REPORT_JSON.open("r", encoding="utf-8") as f:
+    if not clean_csv.exists() or not report_json.exists():
+        raise FileNotFoundError(
+            "Run `python -m src.cli clean` first to generate data/processed/expenses_cleaned.csv and cleaning_report.json"
+        )
+    out_html.parent.mkdir(parents=True, exist_ok=True)
+
+    rows = compact_rows(clean_csv)
+    with report_json.open("r", encoding="utf-8") as f:
         report = json.load(f)
 
     html = (
@@ -1946,8 +2023,13 @@ def main() -> None:
         .replace("__ROWS_JSON__", json.dumps(rows, separators=(",", ":")))
         .replace("__REPORT_JSON__", json.dumps(report, separators=(",", ":")))
     )
-    OUT_HTML.write_text(html, encoding="utf-8")
-    print(f"Dashboard built: {OUT_HTML} ({len(html):,} bytes, {len(rows):,} rows embedded)")
+    out_html.write_text(html, encoding="utf-8")
+    return {"out_html": str(out_html), "bytes": len(html), "rows": len(rows)}
+
+
+def main() -> None:
+    res = build_dashboard()
+    print(f"Dashboard built: {res['out_html']} ({res['bytes']:,} bytes, {res['rows']:,} rows embedded)")
 
 
 if __name__ == "__main__":

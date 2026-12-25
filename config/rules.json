@@ -1,0 +1,20 @@
+{
+  "required_columns": ["date", "category", "amount", "department", "vendor"],
+  "date_format": "%Y-%m-%d",
+  "outlier_iqr_multiplier": 3.0,
+  "category_aliases": {
+    "it": "IT",
+    "i.t.": "IT",
+    "information technology": "IT",
+    "mktg": "Marketing",
+    "marketing": "Marketing",
+    "equip": "Equipment",
+    "equipment": "Equipment",
+    "prof svcs": "Professional Services",
+    "professional services": "Professional Services",
+    "office supplies": "Office Supplies",
+    "facilities": "Facilities",
+    "travel": "Travel"
+  },
+  "vendor_aliases": {}
+}

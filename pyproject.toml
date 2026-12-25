@@ -1,0 +1,22 @@
+[project]
+name = "northwood-spend-radar"
+version = "0.1.0"
+description = "Northwood Logistics finance data cleaning pipeline, SQLite store, and QBR spend dashboard"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+spend-radar = "src.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+ignore = ["E501"]
