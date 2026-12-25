@@ -40,6 +40,9 @@ from src.db import (
 )
 from src.load_db import DEFAULT_DB_PATH, load_to_sqlite
 
+# Rows per page when streaming a CSV export (the API clamps a single query to 5000 rows).
+EXPORT_PAGE_SIZE = 1000
+
 
 class AnomalyReviewUpdate(BaseModel):
     transaction_key: str = Field(..., min_length=1)
@@ -186,37 +189,54 @@ def create_app(
         sort: str = Query(default="date"),
         direction: str = Query(default="desc"),
     ) -> StreamingResponse:
-        res = list_transactions(
-            q=q,
-            department=department,
-            category=category,
-            flagged_only=flagged_only,
-            sort=sort,
-            direction=direction,
-            limit=5000,
-            offset=0,
-            db_path=db_path,
-        )
-        buf = io.StringIO()
-        writer = csv.writer(buf)
-        writer.writerow(["date", "category", "amount", "department", "vendor", "is_anomaly", "median_multiple"])
-        for r in res["items"]:
-            writer.writerow(
-                [
-                    r["date"],
-                    r["category"],
-                    f"{float(r['amount']):.2f}",
-                    r["department"],
-                    r["vendor"],
-                    "true" if r["is_anomaly"] else "false",
-                    f"{float(r['median_multiple']):.1f}",
-                ]
-            )
-        buf.seek(0)
+        filters: dict[str, Any] = {
+            "q": q,
+            "department": department,
+            "category": category,
+            "flagged_only": flagged_only,
+            "sort": sort,
+            "direction": direction,
+            "db_path": db_path,
+        }
+        # Every matching row is exported: the response is paged out of SQLite and streamed, so a
+        # large ledger is never silently cut off. X-Total-Rows states the count the client should get.
+        total = list_transactions(**filters, limit=1, offset=0)["total"]
+        header = ["date", "category", "amount", "department", "vendor", "is_anomaly", "median_multiple"]
+
+        def csv_rows() -> Any:
+            buf = io.StringIO()
+            writer = csv.writer(buf, lineterminator="\n")
+            writer.writerow(header)
+            yield buf.getvalue()
+            offset = 0
+            while offset < total:
+                page = list_transactions(**filters, limit=EXPORT_PAGE_SIZE, offset=offset)["items"]
+                if not page:
+                    break
+                buf.seek(0)
+                buf.truncate(0)
+                for r in page:
+                    writer.writerow(
+                        [
+                            r["date"],
+                            r["category"],
+                            f"{float(r['amount']):.2f}",
+                            r["department"],
+                            r["vendor"],
+                            "true" if r["is_anomaly"] else "false",
+                            f"{float(r['median_multiple']):.1f}",
+                        ]
+                    )
+                yield buf.getvalue()
+                offset += len(page)
+
         return StreamingResponse(
-            iter([buf.getvalue()]),
+            csv_rows(),
             media_type="text/csv",
-            headers={"Content-Disposition": 'attachment; filename="expenses_filtered.csv"'},
+            headers={
+                "Content-Disposition": 'attachment; filename="expenses_filtered.csv"',
+                "X-Total-Rows": str(total),
+            },
         )
 
     @app.get("/api/anomalies", dependencies=[Depends(require_viewer)])

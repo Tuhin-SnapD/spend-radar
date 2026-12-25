@@ -48,7 +48,7 @@ def ensure_db(db_path: Path = DEFAULT_DB_PATH) -> None:
         conn.close()
 
 
-def _recompute_category_stats_and_anomalies(
+def recompute_category_stats_and_anomalies(
     conn: sqlite3.Connection,
     iqr_multiplier: float = 3.0,
 ) -> dict[str, dict[str, float | int]]:
@@ -574,7 +574,36 @@ def resolve_quarantine_row(
                 """,
                 (final_date, final_cat, final_amt, final_dept, final_vendor, notes.strip(), now_iso, source_line),
             )
-            _recompute_category_stats_and_anomalies(conn, float(rules["outlier_iqr_multiplier"]))
+            # Record the promotion itself so a later pipeline run can rebuild the transaction
+            # from it: `transactions` is reloaded from the batch CSVs, which never contain it.
+            conn.execute(
+                """
+                INSERT INTO promotions (
+                    source_line, transaction_key, date, category, department, vendor, amount, notes, promoted_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(source_line) DO UPDATE SET
+                    transaction_key = excluded.transaction_key,
+                    date = excluded.date,
+                    category = excluded.category,
+                    department = excluded.department,
+                    vendor = excluded.vendor,
+                    amount = excluded.amount,
+                    notes = excluded.notes,
+                    promoted_at = excluded.promoted_at
+                """,
+                (
+                    source_line,
+                    tx_key,
+                    final_date,
+                    final_cat,
+                    final_dept,
+                    final_vendor,
+                    final_amt,
+                    notes.strip(),
+                    now_iso,
+                ),
+            )
+            recompute_category_stats_and_anomalies(conn, float(rules["outlier_iqr_multiplier"]))
 
         return {
             "source_line": source_line,
@@ -696,7 +725,7 @@ def ingest_csv_text(
                 )
                 added += 1
 
-            _recompute_category_stats_and_anomalies(conn, float(rules["outlier_iqr_multiplier"]))
+            recompute_category_stats_and_anomalies(conn, float(rules["outlier_iqr_multiplier"]))
 
             new_anoms = {
                 r[0] for r in conn.execute("SELECT transaction_key FROM transactions WHERE is_anomaly = 1").fetchall()

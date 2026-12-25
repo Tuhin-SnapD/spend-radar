@@ -4,9 +4,13 @@
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-**Spend Radar** is a production-ready finance data cleaning pipeline, SQLite analytics store, FastAPI web application, and interactive executive QBR spend dashboard.
+**Spend Radar** is an end-to-end demo of a finance data cleaning and reporting pipeline: a SQLite analytics store, a FastAPI app, and an interactive executive QBR spend dashboard.
 
 It takes messy multi-year expense CSV exports, standardizes categories and vendors using config-driven rules, quarantines incomplete records without dropping or fabricating data, flags statistical outliers per category, persists human review decisions in SQLite, and delivers an executive dashboard that works both **live via FastAPI** and **offline via a single self-contained HTML file**.
+
+It is built to be run, read and extended end to end. It is not a hardened multi-tenant product: single-node SQLite, no schema migrations, no rate limiting, and shared tokens in environment variables. [Scope and Limitations](#scope-and-limitations) lists what it deliberately does not do.
+
+> **The bundled dataset is synthetic.** `data/raw/expenses.csv` is generated data, written to exercise every cleaning path (missing dates and amounts, whitespace variants, category aliases, duplicates, and a set of deliberately planted outliers). It is not a real company's ledger, and `docs/brief.md` is a fictional scenario.
 
 ![Spend Radar Executive QBR Dashboard Preview](docs/dashboard-preview.png)
 
@@ -23,7 +27,7 @@ It takes messy multi-year expense CSV exports, standardizes categories and vendo
 - [Configuration](#configuration)
 - [Data Pipeline & Methodology](#data-pipeline--methodology)
 - [Sample Dataset Findings](#sample-dataset-findings)
-- [SQLite Schema & MCP Integration](#sqlite-schema--mcp-integration)
+- [SQLite Schema](#sqlite-schema)
 - [API Reference & Examples](#api-reference--examples)
 - [Authentication & RBAC](#authentication--rbac)
 - [Security Considerations](#security-considerations)
@@ -31,6 +35,7 @@ It takes messy multi-year expense CSV exports, standardizes categories and vendo
 - [Testing, Linting & CI](#testing-linting--ci)
 - [Deployment](#deployment)
 - [Troubleshooting](#troubleshooting)
+- [Scope and Limitations](#scope-and-limitations)
 - [Project Status & Future Ideas](#project-status--future-ideas)
 
 ---
@@ -38,7 +43,7 @@ It takes messy multi-year expense CSV exports, standardizes categories and vendo
 ## Key Features
 
 - **Rule-driven CSV cleaning:** Standardizes whitespace, casing, and category/vendor abbreviations from `config/rules.json`, checks duplicates, validates headers/dates/amounts, and leaves `data/raw/expenses.csv` untouched.
-- **Zero silent data loss:** Incomplete or malformed rows are routed to a dedicated `quarantine_queue` with original CSV line numbers so FP&A can fix and promote them—or ignore them with an audit note.
+- **Zero silent data loss:** Incomplete or malformed rows are routed to a dedicated `quarantine_queue` with original CSV line numbers so FP&A can fix and promote them—or ignore them with an audit note. Promotions are recorded in a `promotions` table, re-applied on every pipeline run, and reconciled by `verify`, so a fix is never quietly dropped by the next reload. The CSV export streams every matching row instead of truncating at a fixed cap.
 - **Category-aware anomaly detection:** Flags extreme spend outliers per category using Tukey's extreme fence (`Q3 + 3 × IQR`), separating high-ticket categories (e.g., Professional Services) from low-ticket ones (e.g., Office Supplies).
 - **Dynamic period rollovers:** Automatically derives YTD, Prior YTD, and Trailing 12-Month (LTM) comparison windows from the latest transaction date in the dataset—no hardcoded dates.
 - **Dual-mode dashboard (Live & Offline):**
@@ -82,7 +87,6 @@ data/raw/expenses.csv ─► src/clean_expenses.py ─► data/processed/
 .
 ├── .github/workflows/ci.yml    # Lint, pipeline verify, pytest, JS check, Docker build & smoke test
 ├── .gitignore
-├── .mcp.json                   # MCP server config (Playwright + SQLite -> data/expenses.db)
 ├── .env.example                # Environment variable template (auth tokens, Slack webhook, port)
 ├── .dockerignore
 ├── Dockerfile                  # Non-root python:3.12-slim container with /healthz check
@@ -90,7 +94,6 @@ data/raw/expenses.csv ─► src/clean_expenses.py ─► data/processed/
 ├── LICENSE                     # MIT License
 ├── pyproject.toml              # Package metadata, CLI script, pytest & ruff configuration
 ├── README.md                   # Complete project documentation
-├── CLAUDE.md                   # Concise architecture & convention guide for coding agents
 ├── config/
 │   └── rules.json              # Required columns, date format, IQR multiplier, aliases
 ├── data/
@@ -210,7 +213,7 @@ python -m src.cli <command> [options]
 | `clean` | Reads raw CSV + `config/rules.json`, writes `data/processed/*`. |
 | `load-db` | Idempotently loads `data/processed/*` into SQLite (`data/expenses.db`). |
 | `build` | Embeds processed data into self-contained `dashboard/index.html`. |
-| `verify` | Checks row/dollar reconciliation across raw CSV, cleaned CSV, quarantined CSV, SQLite DB, and dashboard HTML DOM IDs. |
+| `verify` | Checks row/dollar reconciliation across raw CSV, cleaned CSV, quarantined CSV, SQLite DB (including rows promoted out of quarantine), and dashboard HTML DOM IDs. |
 | `serve` | Starts the FastAPI web server with `uvicorn`. |
 
 **Batch flags** (`run`, `clean`, `load-db`, `build`, `verify`):
@@ -291,7 +294,7 @@ python -c "import secrets; print(secrets.token_urlsafe(32))"
 
 ## Sample Dataset Findings
 
-With the included sample dataset (`2024-05-01` to `2026-04-30`):
+The numbers below describe the **synthetic** sample dataset bundled in `data/raw/expenses.csv` (`2024-05-01` to `2026-04-30`). It was generated for this demo, so treat these figures as a description of how the pipeline behaves, not as a real spend story.
 
 - **Row reconciliation:** `2,108` raw → `2,098` clean + `10` quarantined (`5` missing date, `5` missing amount; `0` duplicates).
 - **Normalization:** `52` raw category strings collapsed into `7` canonical categories (`307` rows standardized); `83` raw vendor strings normalized into `36` clean vendors.
@@ -317,7 +320,7 @@ With the included sample dataset (`2024-05-01` to `2026-04-30`):
 
 ---
 
-## SQLite Schema & MCP Integration
+## SQLite Schema
 
 Running `python -m src.cli run` (or starting the API server) builds `data/expenses.db` with:
 
@@ -327,18 +330,11 @@ Running `python -m src.cli run` (or starting the API server) builds `data/expens
 | `quarantine_queue` | Table | Incomplete rows with persistent `status` (`open`, `resolved`, `ignored`) and notes. |
 | `anomaly_reviews` | Table | Persistent review workflow (`pending`, `approved_onetime`, `budget_leak`, `error`). |
 | `category_stats` | Table | Per-category count, median, quartiles, IQR, and extreme outlier fence. |
+| `promotions` | Table | Durable record of quarantined rows an analyst fixed and promoted, re-applied on every load. |
 | `pipeline_runs` | Table | Audit log of batch runs and CSV uploads. |
 | `v_monthly_summary` | View | Monthly total, baseline, anomaly spend, and transaction counts. |
 | `v_category_summary` | View | Spend, average ticket, transaction count, and anomaly count by category. |
 | `v_open_anomalies` | View | Flagged anomalies joined with their latest review status and notes. |
-
-### MCP Servers (`.mcp.json`)
-
-The repo includes a project-level `.mcp.json` configuring two MCP servers:
-- **`sqlite`** — connects `mcp-server-sqlite` directly to `data/expenses.db` for natural-language SQL queries over the ledger and views.
-- **`playwright`** — configures `@playwright/mcp@latest` for browser inspection and UI verification *(note: `.mcp.json` uses Windows `cmd /c npx` syntax; adjust to `npx` on macOS/Linux)*.
-
----
 
 ## API Reference & Examples
 
@@ -354,7 +350,7 @@ Interactive OpenAPI docs are available at **`/docs`** when running the server.
 | `GET` | `/api/bootstrap` | Viewer | Initial live state (`rows`, `report`, `pipeline_runs`). |
 | `GET` | `/api/summary` | Viewer | Dynamic KPI summary (`period`, `anom_mode`, `department`, `category`). |
 | `GET` | `/api/transactions` | Viewer | Server-side search, filter, sort, and pagination. |
-| `GET` | `/api/export/transactions.csv` | Viewer | Downloads filtered transactions as CSV. |
+| `GET` | `/api/export/transactions.csv` | Viewer | Streams every filtered transaction as CSV (paged, no row cap); `X-Total-Rows` carries the count. |
 | `GET` | `/api/anomalies` | Viewer | Lists flagged anomalies with review status & notes. |
 | `GET` | `/api/quarantine` | Viewer | Lists open, resolved, and ignored quarantined rows. |
 | `GET` | `/api/runs` | Viewer | Returns recent pipeline runs and upload history. |
@@ -436,12 +432,12 @@ python -m ruff check src tests
 python -m src.cli verify
 ```
 
-The test suite (`20` tests across `tests/`, runnable via bare `pytest` or `python -m pytest` thanks to `pythonpath = ["."]` in `pyproject.toml`) covers:
+The test suite (`23` tests across `tests/`, runnable via bare `pytest` or `python -m pytest` thanks to `pythonpath = ["."]` in `pyproject.toml`) covers:
 - Rule loading, header validation, normalization, quarantine, deduplication, and outlier detection.
 - Dynamic YTD/LTM window rollover (including May 2026 and Jan 2027).
 - Full raw-to-SQLite-to-dashboard row and dollar reconciliation.
 - Preservation of human `anomaly_reviews` and `quarantine_queue` decisions across re-runs.
-- FastAPI endpoints, CSV upload merging, quarantine promotion, RBAC `401`/`403`/cookie flows, dashboard sign-in modal/role gating, and Slack alerting.
+- FastAPI endpoints, CSV upload merging, quarantine promotion (including that a promotion keeps `verify` clean and survives a pipeline re-run), streamed CSV export past one page, RBAC `401`/`403`/cookie flows, dashboard sign-in modal/role gating, and Slack alerting.
 
 **GitHub Actions (`.github/workflows/ci.yml`)** runs on every push and PR to `main` (using `actions/checkout@v7`, `actions/setup-python@v7`, and `actions/setup-node@v7`):
 1. `ruff check src tests`
@@ -468,8 +464,21 @@ It can be deployed directly to **Railway**, **Render**, **Fly.io**, or **Google 
 - **Missing `data/expenses.db` after cloning:** It is intentionally gitignored. Run `python -m src.cli run` (or `python -m src.cli serve`, which auto-seeds if empty).
 - **`401 Unauthorized` / `403 Forbidden` on API calls:** Check whether `SPEND_RADAR_AUTH_ENABLED=true` or token env vars are set in your shell or `.env`. Read routes require `viewer` or `editor`; write routes require `editor`.
 - **CSV upload fails with encoding or column errors:** Ensure the file is UTF-8 encoded (BOMs are supported) and contains all columns listed in `config/rules.json` (`date,category,amount,department,vendor`).
-- **MCP Playwright fails on macOS/Linux:** `.mcp.json` uses Windows `cmd /c npx` syntax; replace `"command": "cmd", "args": ["/c", "npx", ...]` with `"command": "npx", "args": ["-y", "@playwright/mcp@latest"]`.
 - **Changes not showing in offline `dashboard/index.html`:** Re-run `python -m src.cli build` (or `python -m src.cli run`) to re-embed the latest processed data.
+
+---
+
+## Scope and Limitations
+
+The honest limits matter more than the feature list. This is a single-node demo:
+
+- **Single-node SQLite.** One process, one file (`data/expenses.db`): no connection pooling, no replicas, no concurrent writers. Anything real needs Postgres.
+- **No migrations.** The schema is applied with `CREATE TABLE IF NOT EXISTS` in `src/load_db.py`. Changing a column on an existing database means rebuilding it; there is no versioned migration path.
+- **No rate limiting or lockout.** Tokens are compared in constant time (`secrets.compare_digest`), but nothing slows repeated guesses against `POST /api/auth/login`.
+- **Shared tokens, not users.** `viewer` and `editor` are two secrets in environment variables. There is no per-user identity, so review decisions carry no author and rotating a token means restarting the process.
+- **Batch-shaped ingestion.** The pipeline reads one local CSV. There is no ERP, GL, bank or card feed, no vendor enrichment, and no incremental source cursor.
+- **Synthetic data.** The bundled extract and `docs/brief.md` are fabricated for the demo.
+- **One statistical model.** Outliers are a single per-category IQR fence (`Q3 + 3 × IQR`, configurable globally in `config/rules.json`), recomputed from scratch on every load. There is no learned baseline, no seasonality, and no memory of a flag once the numbers move.
 
 ---
 

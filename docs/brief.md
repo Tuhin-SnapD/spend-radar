@@ -1,5 +1,8 @@
 # Slack DM — Friday, May 1, 4:47 PM
 
+> **Fictional scenario, synthetic data.** Northwood Logistics, Daniel Chen and Sarah Kim are invented, and the expense extract this brief refers to (`data/raw/expenses.csv`) is generated sample data rather than a real ledger. The brief is included to show the kind of request the dashboard was built against.
+
+
 **From:** Daniel Chen — VP, Finance · Northwood Logistics
 **To:** Sarah Kim — Senior Financial Analyst
 
