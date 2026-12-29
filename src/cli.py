@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import re
 import sqlite3
 from pathlib import Path
@@ -26,6 +27,8 @@ from src.clean_expenses import (
     run_cleaning,
 )
 from src.load_db import DEFAULT_DB_PATH, load_to_sqlite
+
+_SERVE_PATHS = "_SPEND_RADAR_SERVE_PATHS"
 
 
 def verify_pipeline(
@@ -146,6 +149,14 @@ def _add_common_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT_HTML, help="Output dashboard HTML path")
 
 
+def _serve_app():
+    """Build the selected app in the serving process, including after reloads."""
+    from src.api import create_app
+
+    paths = json.loads(os.environ[_SERVE_PATHS])
+    return create_app(**{key: Path(value) for key, value in paths.items()})
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="spend-radar", description="Spend Radar pipeline CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -161,6 +172,7 @@ def main(argv: list[str] | None = None) -> int:
         _add_common_args(p)
 
     p_serve = sub.add_parser("serve", help="Run live FastAPI server (http://127.0.0.1:8000)")
+    _add_common_args(p_serve)
     p_serve.add_argument("--host", default="127.0.0.1", help="Bind host")
     p_serve.add_argument("--port", type=int, default=8000, help="Bind port")
     p_serve.add_argument("--reload", action="store_true", help="Enable auto-reload")
@@ -170,7 +182,24 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "serve":
         import uvicorn
 
-        uvicorn.run("src.api:app", host=args.host, port=args.port, reload=args.reload)
+        paths = {
+            "db_path": args.db,
+            "raw_csv": args.raw,
+            "rules_path": args.rules,
+            "processed_dir": args.processed,
+            "dashboard_path": args.out,
+        }
+        # Uvicorn needs an import string for reload and multiple workers.
+        # Child processes inherit these paths, but callers of main() should not.
+        previous = os.environ.get(_SERVE_PATHS)
+        os.environ[_SERVE_PATHS] = json.dumps(paths, default=str)
+        try:
+            uvicorn.run("src.cli:_serve_app", factory=True, host=args.host, port=args.port, reload=args.reload)
+        finally:
+            if previous is None:
+                os.environ.pop(_SERVE_PATHS, None)
+            else:
+                os.environ[_SERVE_PATHS] = previous
         return 0
 
     if args.command in ("clean", "run"):

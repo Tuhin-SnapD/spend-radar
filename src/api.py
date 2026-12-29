@@ -339,4 +339,16 @@ def create_app(
     return app
 
 
-app = create_app()
+app: FastAPI
+
+
+def __getattr__(name: str) -> FastAPI:
+    """Initialize the default src.api:app only when requested.
+
+    Importing create_app for a custom database must not bootstrap the default one.
+    """
+    if name != "app":
+        raise AttributeError(name)
+    global app
+    app = create_app()
+    return app

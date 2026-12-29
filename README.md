@@ -218,7 +218,7 @@ python -m src.cli <command> [options]
 | `verify` | Checks row/dollar reconciliation across raw CSV, cleaned CSV, quarantined CSV, SQLite DB (including rows promoted out of quarantine), and dashboard HTML DOM IDs. |
 | `serve` | Starts the FastAPI web server with `uvicorn`. |
 
-**Batch flags** (`run`, `clean`, `load-db`, `build`, `verify`):
+**Shared path flags** (`run`, `clean`, `load-db`, `build`, `verify`, `serve`):
 - `--raw` — path to raw input CSV (default: `data/raw/expenses.csv`)
 - `--rules` — path to rules JSON (default: `config/rules.json`)
 - `--processed` — output directory for cleaned CSVs & report (default: `data/processed`)
@@ -229,6 +229,13 @@ python -m src.cli <command> [options]
 - `--host` — bind address (default: `127.0.0.1`)
 - `--port` — bind port (default: `8000`)
 - `--reload` — enable auto-reload during development
+
+To serve another dataset, point the server at its own inputs, processed files, database and dashboard. Paths you omit keep their defaults, including any existing processed files and HTML.
+
+```bash
+python -m src.cli serve --raw demo/expenses.csv --rules demo/rules.json \
+  --processed demo/processed --db demo/expenses.db --out demo/index.html --reload
+```
 
 ---
 
